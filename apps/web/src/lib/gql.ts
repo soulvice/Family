@@ -1,0 +1,887 @@
+// Typed GraphQL operation strings shared across the app
+
+export const ME_QUERY = `
+  query Me {
+    me {
+      id
+      email
+      displayName
+      avatarUrl
+      accentColor
+      pinSet
+      timezone
+      memberships {
+        id
+        role
+        points
+        alias
+        family {
+          id
+          name
+        }
+      }
+    }
+  }
+`
+
+const USER_FIELDS = `
+  id
+  email
+  displayName
+  avatarUrl
+  accentColor
+  pinSet
+  timezone
+  memberships {
+    id
+    role
+    points
+    alias
+    family {
+      id
+      name
+    }
+  }
+`
+
+export const LOGIN_MUTATION = `
+  mutation Login($email: String!, $password: String!) {
+    login(input: { email: $email, password: $password }) {
+      accessToken
+      user { ${USER_FIELDS} }
+    }
+  }
+`
+
+export const REGISTER_MUTATION = `
+  mutation Register($email: String!, $password: String!, $displayName: String!) {
+    register(input: { email: $email, password: $password, displayName: $displayName }) {
+      accessToken
+      user { ${USER_FIELDS} }
+    }
+  }
+`
+
+export const REFRESH_TOKEN_MUTATION = `
+  mutation RefreshToken {
+    refreshToken {
+      accessToken
+      user { ${USER_FIELDS} }
+    }
+  }
+`
+
+export const LOGIN_BY_ID_MUTATION = `
+  mutation LoginById($userId: ID!, $password: String!) {
+    loginById(userId: $userId, password: $password) {
+      accessToken
+      user { ${USER_FIELDS} }
+    }
+  }
+`
+
+export const LOGIN_WITH_PIN_MUTATION = `
+  mutation LoginWithPin($userId: ID!, $pin: String!) {
+    loginWithPin(userId: $userId, pin: $pin) {
+      accessToken
+      user { ${USER_FIELDS} }
+    }
+  }
+`
+
+export const IS_SETUP_QUERY = `
+  query IsSetup {
+    isSetup
+  }
+`
+
+export const PUBLIC_MEMBERS_QUERY = `
+  query PublicMembers {
+    publicMembers {
+      id
+      displayName
+      avatarUrl
+      accentColor
+      pinSet
+    }
+  }
+`
+
+export const SET_PIN_MUTATION = `
+  mutation SetPin($pin: String) {
+    setPin(pin: $pin)
+  }
+`
+
+export const UPDATE_PROFILE_MUTATION = `
+  mutation UpdateProfile($displayName: String, $accentColor: String, $avatarUrl: String, $timezone: String) {
+    updateProfile(displayName: $displayName, accentColor: $accentColor, avatarUrl: $avatarUrl, timezone: $timezone) {
+      id
+      email
+      displayName
+      avatarUrl
+      accentColor
+      pinSet
+      timezone
+    }
+  }
+`
+
+export const FAMILY_MEMBERS_QUERY = `
+  query FamilyMembers($familyId: ID!) {
+    family(id: $familyId) {
+      id
+      name
+      members {
+        id
+        role
+        points
+        alias
+        user {
+          id
+          displayName
+          email
+          avatarUrl
+          accentColor
+          pinSet
+        }
+      }
+    }
+  }
+`
+
+export const CREATE_FAMILY_MEMBER_MUTATION = `
+  mutation CreateFamilyMember(
+    $familyId: ID!
+    $displayName: String!
+    $email: String
+    $pin: String!
+    $role: MemberRole
+    $accentColor: String
+  ) {
+    createFamilyMember(
+      familyId: $familyId
+      displayName: $displayName
+      email: $email
+      pin: $pin
+      role: $role
+      accentColor: $accentColor
+    ) {
+      id
+      role
+      user {
+        id
+        displayName
+        email
+        avatarUrl
+        accentColor
+        pinSet
+      }
+    }
+  }
+`
+
+export const ADMIN_UPDATE_USER_MUTATION = `
+  mutation AdminUpdateUser($userId: ID!, $displayName: String, $email: String, $accentColor: String) {
+    adminUpdateUser(userId: $userId, displayName: $displayName, email: $email, accentColor: $accentColor) {
+      id
+      displayName
+      email
+      avatarUrl
+      accentColor
+      pinSet
+    }
+  }
+`
+
+export const ADMIN_RESET_PASSWORD_MUTATION = `
+  mutation AdminResetPassword($userId: ID!, $password: String!) {
+    adminResetPassword(userId: $userId, password: $password)
+  }
+`
+
+export const ADMIN_RESET_PIN_MUTATION = `
+  mutation AdminResetPin($userId: ID!, $pin: String) {
+    adminResetPin(userId: $userId, pin: $pin)
+  }
+`
+
+export const UPDATE_MEMBER_ALIAS_MUTATION = `
+  mutation UpdateMemberAlias($memberId: ID!, $alias: String) {
+    updateMemberAlias(memberId: $memberId, alias: $alias) {
+      id
+      alias
+    }
+  }
+`
+
+export const REMOVE_MEMBER_MUTATION = `
+  mutation RemoveMember($memberId: ID!) {
+    removeMember(memberId: $memberId)
+  }
+`
+
+export const REQUEST_AVATAR_UPLOAD_MUTATION = `
+  mutation RequestAvatarUpload($mimeType: String) {
+    requestAvatarUpload(mimeType: $mimeType) {
+      file { downloadUrl }
+      uploadUrl
+    }
+  }
+`
+
+export const ADMIN_REQUEST_AVATAR_UPLOAD_MUTATION = `
+  mutation AdminRequestAvatarUpload($userId: ID!, $mimeType: String) {
+    adminRequestAvatarUpload(userId: $userId, mimeType: $mimeType) {
+      file { downloadUrl }
+      uploadUrl
+    }
+  }
+`
+
+export const LOGOUT_MUTATION = `
+  mutation Logout {
+    logout
+  }
+`
+
+export const CREATE_FAMILY_MUTATION = `
+  mutation CreateFamily($name: String!) {
+    createFamily(name: $name) {
+      id
+      name
+    }
+  }
+`
+
+export const INVITE_MEMBER_MUTATION = `
+  mutation InviteMember($familyId: ID!, $email: String!, $role: MemberRole!) {
+    inviteMember(familyId: $familyId, email: $email, role: $role)
+  }
+`
+
+export const MY_FAMILIES_QUERY = `
+  query MyFamilies {
+    myFamilies {
+      id
+      name
+      members {
+        id
+        role
+        points
+        alias
+        user {
+          id
+          displayName
+          avatarUrl
+        }
+      }
+      leaderboard {
+        rank
+        points
+        member {
+          alias
+          user {
+            id
+            displayName
+            avatarUrl
+          }
+        }
+      }
+    }
+  }
+`
+
+export const DASHBOARD_QUERY = `
+  query Dashboard($from: DateTime!, $to: DateTime!) {
+    myFamilies {
+      id
+      name
+      calendars {
+        id
+        name
+        color
+        events(from: $from, to: $to) {
+          id
+          title
+          start
+          end
+          allDay
+          color
+        }
+      }
+      leaderboard {
+        rank
+        points
+        member {
+          alias
+          user {
+            id
+            displayName
+            avatarUrl
+          }
+        }
+      }
+      chores {
+        id
+        title
+        assignments {
+          id
+          status
+          assignee {
+            id
+          }
+        }
+      }
+    }
+  }
+`
+
+export const FAMILY_CALENDARS_QUERY = `
+  query FamilyCalendars($familyId: ID!, $from: DateTime!, $to: DateTime!) {
+    family(id: $familyId) {
+      id
+      name
+      calendars {
+        id
+        name
+        color
+        events(from: $from, to: $to) {
+          id
+          title
+          description
+          location
+          start
+          end
+          allDay
+          recurrence
+          exceptions
+          color
+        }
+      }
+    }
+  }
+`
+
+export const ALL_FAMILY_CALENDARS_QUERY = `
+  query AllFamilyCalendars($familyId: ID!) {
+    family(id: $familyId) {
+      id
+      name
+      members {
+        alias
+        user { id }
+      }
+      calendars {
+        id
+        name
+        color
+        owner {
+          id
+          displayName
+          accentColor
+        }
+        events {
+          id
+          title
+          description
+          location
+          start
+          end
+          allDay
+          recurrence
+          exceptions
+          color
+        }
+      }
+    }
+  }
+`
+
+export const REMINDERS_QUERY = `
+  query Reminders($done: Boolean) {
+    reminders(done: $done) {
+      id
+      title
+      notes
+      dueAt
+      done
+      doneAt
+      createdAt
+    }
+  }
+`
+
+export const FAMILY_REMINDERS_QUERY = `
+  query FamilyReminders($familyId: ID!) {
+    familyReminders(familyId: $familyId) {
+      id
+      title
+      notes
+      dueAt
+      done
+      doneAt
+      createdAt
+      owner {
+        id
+        displayName
+        avatarUrl
+        accentColor
+      }
+    }
+  }
+`
+
+export const CREATE_REMINDER_MUTATION = `
+  mutation CreateReminder($input: CreateReminderInput!) {
+    createReminder(input: $input) {
+      id
+      title
+      notes
+      dueAt
+      done
+      doneAt
+      createdAt
+    }
+  }
+`
+
+export const UPDATE_REMINDER_MUTATION = `
+  mutation UpdateReminder($id: ID!, $title: String, $notes: String, $dueAt: DateTime) {
+    updateReminder(id: $id, title: $title, notes: $notes, dueAt: $dueAt) {
+      id
+      title
+      notes
+      dueAt
+      done
+      doneAt
+      createdAt
+    }
+  }
+`
+
+export const TOGGLE_REMINDER_MUTATION = `
+  mutation ToggleReminder($id: ID!) {
+    toggleReminder(id: $id) {
+      id
+      done
+      doneAt
+    }
+  }
+`
+
+export const DELETE_REMINDER_MUTATION = `
+  mutation DeleteReminder($id: ID!) {
+    deleteReminder(id: $id)
+  }
+`
+
+export const CREATE_EVENT_MUTATION = `
+  mutation CreateEvent($input: CreateEventInput!) {
+    createEvent(input: $input) {
+      id
+      title
+      description
+      location
+      start
+      end
+      allDay
+      recurrence
+      exceptions
+      color
+    }
+  }
+`
+
+export const UPDATE_EVENT_MUTATION = `
+  mutation UpdateEvent($id: ID!, $input: UpdateEventInput!) {
+    updateEvent(id: $id, input: $input) {
+      id
+      calendarId
+      title
+      description
+      location
+      start
+      end
+      allDay
+      recurrence
+      exceptions
+      color
+    }
+  }
+`
+
+export const DELETE_EVENT_MUTATION = `
+  mutation DeleteEvent($id: ID!) {
+    deleteEvent(id: $id)
+  }
+`
+
+export const DELETE_OCCURRENCE_MUTATION = `
+  mutation DeleteOccurrence($id: ID!, $date: String!) {
+    deleteOccurrence(id: $id, date: $date) {
+      id
+      calendarId
+      title
+      description
+      location
+      start
+      end
+      allDay
+      recurrence
+      exceptions
+      color
+    }
+  }
+`
+
+export const S3_CONFIG_QUERY = `
+  query S3Config {
+    s3Config {
+      endpoint
+      bucket
+      region
+      accessKeyId
+      secretAccessKeySet
+    }
+  }
+`
+
+export const UPDATE_S3_CONFIG_MUTATION = `
+  mutation UpdateS3Config($input: S3ConfigInput!) {
+    updateS3Config(input: $input) {
+      endpoint
+      bucket
+      region
+      accessKeyId
+      secretAccessKeySet
+    }
+  }
+`
+
+export const TEST_S3_CONNECTION_MUTATION = `
+  mutation TestS3Connection {
+    testS3Connection
+  }
+`
+
+export interface GqlS3Config {
+  endpoint: string | null
+  bucket: string
+  region: string
+  accessKeyId: string | null
+  secretAccessKeySet: boolean
+}
+
+export const ACCEPT_INVITE_MUTATION = `
+  mutation AcceptInvite($token: String!) {
+    acceptInvite(token: $token) {
+      id
+      role
+      family {
+        id
+        name
+      }
+    }
+  }
+`
+
+export const EVENT_CHANGED_SUBSCRIPTION = `
+  subscription EventChanged($calendarId: ID!) {
+    eventChanged(calendarId: $calendarId) {
+      action
+      event {
+        id
+        title
+        description
+        location
+        start
+        end
+        allDay
+        recurrence
+        exceptions
+        color
+      }
+    }
+  }
+`
+
+// TypeScript types matching the API schema
+export interface GqlUser {
+  id: string
+  email: string | null
+  displayName: string
+  avatarUrl: string | null
+  accentColor: string
+  pinSet: boolean
+  timezone: string | null
+  memberships?: Array<{
+    id: string
+    role: 'OWNER' | 'PARENT' | 'GUARDIAN' | 'CHILD'
+    points: number
+    alias: string | null
+    family: { id: string; name: string }
+  }>
+}
+
+export interface GqlFamilyMemberWithUser {
+  id: string
+  role: 'OWNER' | 'PARENT' | 'GUARDIAN' | 'CHILD'
+  points: number
+  alias: string | null
+  user: {
+    id: string
+    displayName: string
+    email: string | null
+    avatarUrl: string | null
+    accentColor: string
+    pinSet: boolean
+  }
+}
+
+export interface GqlPublicMember {
+  id: string
+  displayName: string
+  avatarUrl: string | null
+  accentColor: string
+  pinSet: boolean
+}
+
+export interface GqlMembership {
+  id: string
+  role: 'OWNER' | 'PARENT' | 'GUARDIAN' | 'CHILD'
+  points: number
+  family: { id: string; name: string }
+}
+
+export interface GqlFamily {
+  id: string
+  name: string
+  members: GqlFamilyMember[]
+  leaderboard: GqlLeaderboardEntry[]
+  chores: GqlChore[]
+}
+
+export interface GqlFamilyMember {
+  id: string
+  role: 'OWNER' | 'PARENT' | 'GUARDIAN' | 'CHILD'
+  points: number
+  alias: string | null
+  user: GqlUser
+}
+
+export interface GqlLeaderboardEntry {
+  rank: number
+  points: number
+  member: { alias: string | null; user: GqlUser }
+}
+
+export interface GqlCalendar {
+  id: string
+  name: string
+  color: string
+  owner: { id: string; displayName: string; accentColor: string } | null
+  events: GqlEvent[]
+}
+
+export interface GqlEvent {
+  id: string
+  calendarId?: string
+  title: string
+  description: string | null
+  location: string | null
+  start: string
+  end: string
+  allDay: boolean
+  recurrence: string | null
+  exceptions: string | null
+  color: string | null
+}
+
+export interface GqlChore {
+  id: string
+  title: string
+  assignments: { id: string; status: string; assignee: { id: string } }[]
+}
+
+export interface GqlEventChangedPayload {
+  action: 'CREATED' | 'UPDATED' | 'DELETED'
+  event: GqlEvent
+}
+
+export interface GqlReminder {
+  id: string
+  title: string
+  notes: string | null
+  dueAt: string | null
+  done: boolean
+  doneAt: string | null
+  createdAt: string
+}
+
+export interface GqlReminderWithOwner extends GqlReminder {
+  owner: {
+    id: string
+    displayName: string
+    avatarUrl: string | null
+    accentColor: string
+  }
+}
+
+// ─── Chore types ──────────────────────────────────────────────────────────────
+
+export interface GqlChoreAssignmentDetail {
+  id: string
+  status: 'PENDING' | 'COMPLETED' | 'APPROVED' | 'REJECTED'
+  dueAt: string | null
+  completedAt: string | null
+  approvedAt: string | null
+  pointsAwarded: number | null
+  assignee: {
+    id: string
+    displayName: string
+    avatarUrl: string | null
+    accentColor: string
+  }
+}
+
+export interface GqlChoreDetail {
+  id: string
+  title: string
+  description: string | null
+  pointValue: number
+  recurrence: string | null
+  createdAt: string
+  assignments: GqlChoreAssignmentDetail[]
+}
+
+export interface GqlFamilyForChores {
+  id: string
+  name: string
+  members: {
+    id: string
+    role: 'OWNER' | 'PARENT' | 'GUARDIAN' | 'CHILD'
+    points: number
+    alias: string | null
+    user: {
+      id: string
+      displayName: string
+      avatarUrl: string | null
+      accentColor: string
+    }
+  }[]
+  chores: GqlChoreDetail[]
+}
+
+export const FAMILY_CHORES_QUERY = `
+  query FamilyChores($familyId: ID!) {
+    family(id: $familyId) {
+      id
+      name
+      members {
+        id
+        role
+        points
+        alias
+        user {
+          id
+          displayName
+          avatarUrl
+          accentColor
+        }
+      }
+      chores {
+        id
+        title
+        description
+        pointValue
+        recurrence
+        createdAt
+        assignments {
+          id
+          status
+          dueAt
+          completedAt
+          approvedAt
+          pointsAwarded
+          assignee {
+            id
+            displayName
+            avatarUrl
+            accentColor
+          }
+        }
+      }
+    }
+  }
+`
+
+export const CREATE_CHORE_MUTATION = `
+  mutation CreateChore($familyId: ID!, $title: String!, $description: String, $pointValue: Int) {
+    createChore(familyId: $familyId, title: $title, description: $description, pointValue: $pointValue) {
+      id
+      title
+      description
+      pointValue
+      createdAt
+    }
+  }
+`
+
+export const UPDATE_CHORE_MUTATION = `
+  mutation UpdateChore($id: ID!, $title: String, $description: String, $pointValue: Int) {
+    updateChore(id: $id, title: $title, description: $description, pointValue: $pointValue) {
+      id
+      title
+      description
+      pointValue
+    }
+  }
+`
+
+export const DELETE_CHORE_MUTATION = `
+  mutation DeleteChore($id: ID!) {
+    deleteChore(id: $id)
+  }
+`
+
+export const ASSIGN_CHORE_MUTATION = `
+  mutation AssignChore($choreId: ID!, $assigneeId: ID!, $dueAt: DateTime) {
+    assignChore(choreId: $choreId, assigneeId: $assigneeId, dueAt: $dueAt) {
+      id
+      status
+      dueAt
+      assignee { id displayName }
+    }
+  }
+`
+
+export const COMPLETE_CHORE_MUTATION = `
+  mutation CompleteChore($assignmentId: ID!) {
+    completeChore(assignmentId: $assignmentId) {
+      id
+      status
+      completedAt
+    }
+  }
+`
+
+export const APPROVE_CHORE_MUTATION = `
+  mutation ApproveChore($assignmentId: ID!) {
+    approveChore(assignmentId: $assignmentId) {
+      id
+      status
+      approvedAt
+      pointsAwarded
+    }
+  }
+`
+
+export const REJECT_CHORE_MUTATION = `
+  mutation RejectChore($assignmentId: ID!) {
+    rejectChore(assignmentId: $assignmentId) {
+      id
+      status
+    }
+  }
+`

@@ -1,0 +1,358 @@
+scalar DateTime
+
+# ─── Auth ─────────────────────────────────────────────────────────────────────
+
+type AuthPayload {
+  accessToken: String!
+  user: User!
+}
+
+type PublicMember {
+  id: ID!
+  displayName: String!
+  avatarUrl: String
+  accentColor: String!
+  pinSet: Boolean!
+}
+
+input RegisterInput {
+  email: String!
+  password: String!
+  displayName: String!
+}
+
+input LoginInput {
+  email: String!
+  password: String!
+}
+
+# ─── User ─────────────────────────────────────────────────────────────────────
+
+type User {
+  id: ID!
+  email: String
+  displayName: String!
+  avatarUrl: String
+  accentColor: String!
+  pinSet: Boolean!
+  timezone: String
+  memberships: [FamilyMember!]!
+  createdAt: DateTime!
+}
+
+# ─── Family ───────────────────────────────────────────────────────────────────
+
+enum MemberRole {
+  OWNER
+  PARENT
+  GUARDIAN
+  CHILD
+}
+
+type Family {
+  id: ID!
+  name: String!
+  address: String
+  lat: Float
+  lng: Float
+  members: [FamilyMember!]!
+  calendars: [Calendar!]!
+  chores: [Chore!]!
+  prizes: [Prize!]!
+  leaderboard: [LeaderboardEntry!]!
+  createdAt: DateTime!
+}
+
+type FamilyMember {
+  id: ID!
+  family: Family!
+  user: User!
+  role: MemberRole!
+  points: Int!
+  alias: String
+  joinedAt: DateTime!
+}
+
+type LeaderboardEntry {
+  member: FamilyMember!
+  points: Int!
+  rank: Int!
+}
+
+# ─── Calendar ─────────────────────────────────────────────────────────────────
+
+type Calendar {
+  id: ID!
+  family: Family!
+  owner: User
+  name: String!
+  color: String!
+  calDavUid: String!
+  events(from: DateTime, to: DateTime): [CalendarEvent!]!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type CalendarEvent {
+  id: ID!
+  calendarId: ID!
+  calendar: Calendar!
+  title: String!
+  description: String
+  location: String
+  start: DateTime!
+  end: DateTime!
+  allDay: Boolean!
+  recurrence: String
+  exceptions: String
+  color: String
+  icalUid: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+input CreateEventInput {
+  calendarId: ID!
+  title: String!
+  description: String
+  location: String
+  start: DateTime!
+  end: DateTime!
+  allDay: Boolean
+  recurrence: String
+  color: String
+}
+
+input UpdateEventInput {
+  calendarId: ID
+  title: String
+  description: String
+  location: String
+  start: DateTime
+  end: DateTime
+  allDay: Boolean
+  recurrence: String
+  color: String
+}
+
+# ─── Reminder ─────────────────────────────────────────────────────────────────
+
+type Reminder {
+  id: ID!
+  owner: User!
+  title: String!
+  notes: String
+  dueAt: DateTime
+  done: Boolean!
+  doneAt: DateTime
+  icalUid: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+input CreateReminderInput {
+  title: String!
+  notes: String
+  dueAt: DateTime
+}
+
+# ─── Chore ────────────────────────────────────────────────────────────────────
+
+type Chore {
+  id: ID!
+  family: Family!
+  title: String!
+  description: String
+  pointValue: Int!
+  recurrence: String
+  assignments: [ChoreAssignment!]!
+  createdAt: DateTime!
+}
+
+enum AssignmentStatus {
+  PENDING
+  COMPLETED
+  APPROVED
+  REJECTED
+}
+
+type ChoreAssignment {
+  id: ID!
+  chore: Chore!
+  assignee: User!
+  status: AssignmentStatus!
+  dueAt: DateTime
+  completedAt: DateTime
+  approvedAt: DateTime
+  pointsAwarded: Int
+  createdAt: DateTime!
+}
+
+# ─── Prize ────────────────────────────────────────────────────────────────────
+
+type Prize {
+  id: ID!
+  family: Family!
+  title: String!
+  description: String
+  pointCost: Int!
+  claimedBy: User
+  claimedAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+# ─── Files ────────────────────────────────────────────────────────────────────
+
+type Folder {
+  id: ID!
+  family: Family!
+  name: String!
+  parent: Folder
+  children: [Folder!]!
+  files: [File!]!
+  createdAt: DateTime!
+}
+
+type File {
+  id: ID!
+  family: Family!
+  folder: Folder
+  uploadedBy: User!
+  name: String!
+  size: Int!
+  mimeType: String!
+  downloadUrl: String!
+  createdAt: DateTime!
+}
+
+type UploadRequest {
+  file: File!
+  uploadUrl: String!
+}
+
+# ─── Settings ─────────────────────────────────────────────────────────────────
+
+type S3Config {
+  endpoint: String
+  bucket: String!
+  region: String!
+  accessKeyId: String
+  secretAccessKeySet: Boolean!
+}
+
+input S3ConfigInput {
+  endpoint: String
+  bucket: String
+  region: String
+  accessKeyId: String
+  secretAccessKey: String
+}
+
+# ─── Queries ──────────────────────────────────────────────────────────────────
+
+type Query {
+  me: User
+  isSetup: Boolean!
+  publicMembers: [PublicMember!]!
+  family(id: ID!): Family
+  myFamilies: [Family!]!
+  calendar(id: ID!): Calendar
+  reminders(done: Boolean): [Reminder!]!
+  familyReminders(familyId: ID!): [Reminder!]!
+  folder(familyId: ID!, id: ID): Folder
+  files(familyId: ID!, folderId: ID): [File!]!
+  prizes(familyId: ID!): [Prize!]!
+  s3Config: S3Config!
+}
+
+# ─── Mutations ────────────────────────────────────────────────────────────────
+
+type Mutation {
+  # Auth
+  register(input: RegisterInput!): AuthPayload!
+  login(input: LoginInput!): AuthPayload!
+  loginById(userId: ID!, password: String!): AuthPayload!
+  loginWithPin(userId: ID!, pin: String!): AuthPayload!
+  refreshToken: AuthPayload!
+  logout: Boolean!
+  setPin(pin: String): Boolean!
+  updateProfile(displayName: String, accentColor: String, avatarUrl: String, timezone: String): User!
+
+  # Admin — owner-only user management
+  createFamilyMember(familyId: ID!, displayName: String!, email: String, pin: String!, role: MemberRole, accentColor: String): FamilyMember!
+  adminUpdateUser(userId: ID!, displayName: String, email: String, accentColor: String): User!
+  adminResetPassword(userId: ID!, password: String!): Boolean!
+  adminResetPin(userId: ID!, pin: String): Boolean!
+
+  # Family
+  createFamily(name: String!): Family!
+  updateFamily(id: ID!, name: String, address: String, lat: Float, lng: Float): Family!
+  inviteMember(familyId: ID!, email: String!, role: MemberRole!): String!
+  acceptInvite(token: String!): FamilyMember!
+  updateMemberRole(memberId: ID!, role: MemberRole!): FamilyMember!
+  updateMemberAlias(memberId: ID!, alias: String): FamilyMember!
+  removeMember(memberId: ID!): Boolean!
+
+  # Calendar
+  createCalendar(familyId: ID!, name: String!, color: String, ownerId: ID): Calendar!
+  updateCalendar(id: ID!, name: String, color: String): Calendar!
+  deleteCalendar(id: ID!): Boolean!
+  createEvent(input: CreateEventInput!): CalendarEvent!
+  updateEvent(id: ID!, input: UpdateEventInput!): CalendarEvent!
+  deleteEvent(id: ID!): Boolean!
+  deleteOccurrence(id: ID!, date: String!): CalendarEvent!
+
+  # Reminder
+  createReminder(input: CreateReminderInput!): Reminder!
+  updateReminder(id: ID!, title: String, notes: String, dueAt: DateTime): Reminder!
+  toggleReminder(id: ID!): Reminder!
+  deleteReminder(id: ID!): Boolean!
+
+  # Chore
+  createChore(familyId: ID!, title: String!, description: String, pointValue: Int, recurrence: String): Chore!
+  updateChore(id: ID!, title: String, description: String, pointValue: Int, recurrence: String): Chore!
+  deleteChore(id: ID!): Boolean!
+  assignChore(choreId: ID!, assigneeId: ID!, dueAt: DateTime): ChoreAssignment!
+  completeChore(assignmentId: ID!): ChoreAssignment!
+  approveChore(assignmentId: ID!): ChoreAssignment!
+  rejectChore(assignmentId: ID!): ChoreAssignment!
+
+  # Files
+  createFolder(familyId: ID!, name: String!, parentId: ID): Folder!
+  deleteFolder(id: ID!): Boolean!
+  requestUpload(familyId: ID!, name: String!, mimeType: String!, size: Int!, folderId: ID): UploadRequest!
+  deleteFile(id: ID!): Boolean!
+  shareFile(fileId: ID!, sharedWithId: ID, canWrite: Boolean): Boolean!
+
+  # Prize
+  createPrize(familyId: ID!, title: String!, description: String, pointCost: Int!): Prize!
+  updatePrize(id: ID!, title: String, description: String, pointCost: Int): Prize!
+  deletePrize(id: ID!): Boolean!
+  claimPrize(id: ID!): Prize!
+
+  # Settings
+  updateS3Config(input: S3ConfigInput!): S3Config!
+  testS3Connection: String
+
+  # Avatar
+  requestAvatarUpload(mimeType: String): UploadRequest!
+  adminRequestAvatarUpload(userId: ID!, mimeType: String): UploadRequest!
+}
+
+# ─── Subscriptions ────────────────────────────────────────────────────────────
+
+type EventChangedPayload {
+  action: String!
+  event: CalendarEvent!
+}
+
+type ChoreUpdatedPayload {
+  action: String!
+  assignment: ChoreAssignment!
+}
+
+type Subscription {
+  eventChanged(calendarId: ID!): EventChangedPayload!
+  choreUpdated(familyId: ID!): ChoreUpdatedPayload!
+}

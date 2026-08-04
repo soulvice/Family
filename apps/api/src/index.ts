@@ -1,0 +1,142 @@
+import 'dotenv/config'
+import Fastify, { type FastifyRequest, type FastifyReply } from 'fastify'
+import cors from '@fastify/cors'
+import websocket from '@fastify/websocket'
+import { createYoga } from 'graphql-yoga'
+import { makeServer as makeGqlWsServer } from 'graphql-ws'
+import { schema } from './graphql/schema.js'
+import { createContext, createWsContext } from './context.js'
+import { registerDavRoutes } from './dav/index.js'
+import { db } from '@family/db'
+import { reconfigureS3 } from './s3/index.js'
+
+// Apply any S3 config overrides stored in the DB (set via admin settings UI).
+// Falls back to env vars (already loaded into the s3 module defaults) when no DB row exists.
+{
+  const keys = ['endpoint', 'bucket', 'region', 'access_key_id', 'secret_access_key'] as const
+  const overrides: Record<string, string> = {}
+  for (const k of keys) {
+    const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(`s3.${k}`) as { value: string } | undefined
+    if (row?.value) {
+      const camel = k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()) as string
+      overrides[camel] = row.value
+    }
+  }
+  if (Object.keys(overrides).length > 0) reconfigureS3(overrides)
+}
+
+const PORT = Number(process.env.PORT ?? 6767)
+const isDev = process.env.NODE_ENV !== 'production'
+
+const app = Fastify({
+  logger: isDev
+    ? { level: 'debug', transport: { target: 'pino-pretty' } }
+    : { level: 'info' },
+})
+
+await app.register(cors, { origin: true, credentials: true })
+await app.register(websocket)
+
+const yoga = createYoga<{ cookieJar: string[] }>({
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  schema: schema as any,
+  context: ({ request, cookieJar }: { request: Request; cookieJar?: string[] }) =>
+    createContext(request, cookieJar ?? []),
+  graphqlEndpoint: '/graphql',
+  landingPage: isDev,
+  logging: {
+    debug: (msg) => app.log.debug(msg),
+    info: (msg) => app.log.info(msg),
+    warn: (msg) => app.log.warn(msg),
+    error: (msg) => app.log.error(msg),
+  },
+})
+
+// @fastify/websocket v11 passes the raw ws.WebSocket as first arg (not a wrapped connection
+// object), so the graphql-ws @fastify/websocket adapter breaks. Build the bridge manually.
+interface RawWsSocket {
+  protocol: string
+  readyState: number  // 0=CONNECTING 1=OPEN 2=CLOSING 3=CLOSED
+  send(data: string, cb: (err?: Error) => void): void
+  close(code?: number, reason?: string): void
+  on(event: string, listener: (...args: unknown[]) => void): void
+  once(event: string, listener: (...args: unknown[]) => void): void
+}
+
+const WS_OPEN = 1
+
+const gqlWsServer = makeGqlWsServer({
+  schema,
+  // Auth token comes via connectionParams (urql sends it there, not in upgrade headers)
+  context: ({ connectionParams }: { connectionParams?: Record<string, unknown> }) => {
+    const token = (connectionParams?.Authorization ?? connectionParams?.authorization) as string | undefined
+    return createWsContext(token)
+  },
+})
+
+function wsHandler(socket: RawWsSocket, request: FastifyRequest) {
+  const closed = gqlWsServer.opened(
+    {
+      protocol: socket.protocol,
+      // Always resolve — send errors on a closing socket are expected and harmless.
+      // A rejection here becomes an unhandled promise rejection that kills the process.
+      send: (data: string) =>
+        new Promise<void>((resolve) => {
+          if (socket.readyState !== WS_OPEN) { resolve(); return }
+          socket.send(data, () => resolve())
+        }),
+      close: (code?: number, reason?: string) => socket.close(code, reason),
+      // graphql-ws passes an async function as cb; we must catch its promise or any
+      // error inside (context setup, subscription resolver, etc.) crashes the process.
+      onMessage: (cb: (data: string) => void) => {
+        socket.on('message', (data) => {
+          Promise.resolve((cb as (d: string) => unknown)(String(data))).catch((err: unknown) => {
+            app.log.error({ err }, 'WS message handler error (non-fatal)')
+          })
+        })
+      },
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    { request } as any,
+  )
+  socket.once('close', (...args: unknown[]) => {
+    const [code, reason] = args as [number, Buffer]
+    // closed() is async; catch its promise so cleanup errors don't crash the process
+    Promise.resolve(
+      typeof closed === 'function' ? closed(code, reason?.toString() ?? '') : undefined,
+    ).catch((err: unknown) => {
+      app.log.error({ err }, 'WS close cleanup error (non-fatal)')
+    })
+  })
+}
+
+async function yogaHandler(req: FastifyRequest, reply: FastifyReply) {
+  const cookieJar: string[] = []
+  const response = await yoga.handleNodeRequestAndResponse(req, reply, { cookieJar })
+  for (const cookie of cookieJar) reply.header('Set-Cookie', cookie)
+  response.headers.forEach((value, key) => reply.header(key, value))
+  reply.status(response.status)
+  return reply.send(response.body)
+}
+
+// GET: HTTP queries + WebSocket upgrades (wsHandler must be on a GET-only route)
+app.route({ url: '/graphql', method: 'GET', handler: yogaHandler, wsHandler })
+
+// POST + OPTIONS: mutations and CORS preflight
+app.route({ url: '/graphql', method: ['POST', 'OPTIONS'], handler: yogaHandler })
+
+app.get('/', (_, reply) => reply.redirect('/graphql'))
+app.get('/health', async () => ({ ok: true }))
+
+await registerDavRoutes(app)
+
+try {
+  await app.listen({ port: PORT, host: '0.0.0.0' })
+  app.log.info(`GraphQL:  http://localhost:${PORT}/graphql`)
+  app.log.info(`CalDAV:   http://localhost:${PORT}/dav/caldav`)
+  app.log.info(`CardDAV:  http://localhost:${PORT}/dav/carddav`)
+  app.log.info(`WebDAV:   http://localhost:${PORT}/dav/webdav`)
+} catch (err) {
+  app.log.error(err)
+  process.exit(1)
+}
