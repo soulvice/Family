@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router'
-import { DatabaseIcon, GlobeIcon, UsersIcon } from 'lucide-react'
+import { CalendarIcon, DatabaseIcon, GlobeIcon, ImagesIcon, PaletteIcon, UsersIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/contexts/auth-context'
 
@@ -10,7 +10,12 @@ export function SettingsLayout() {
   const settingsNav = [
     { label: 'Family', href: '/settings/family', icon: UsersIcon },
     { label: 'Locale', href: '/settings/locale', icon: GlobeIcon },
-    ...(isOwner ? [{ label: 'Storage', href: '/settings/storage', icon: DatabaseIcon }] : []),
+    { label: 'Appearance', href: '/settings/appearance', icon: PaletteIcon },
+    ...(isOwner ? [
+      { label: 'Calendars', href: '/settings/calendars', icon: CalendarIcon },
+      { label: 'Storage', href: '/settings/storage', icon: DatabaseIcon },
+      { label: 'Immich', href: '/settings/immich', icon: ImagesIcon },
+    ] : []),
   ]
 
   return (

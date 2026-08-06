@@ -1,11 +1,143 @@
+import * as React from 'react'
 import { useState } from 'react'
 import { addDays, format, parseISO } from 'date-fns'
 import { CalendarIcon } from 'lucide-react'
-import type { DateRange } from '@daypicker/react'
+import type { DateRange, DropdownProps } from '@daypicker/react'
 import { Calendar } from '@/components/ui/calendar'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverTrigger, PopoverPopup } from '@/components/ui/popover'
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+} from '@/components/ui/combobox'
 import { cn } from '@/lib/utils'
+
+// ─── Dropdown used inside the birthday calendar caption ───────────────────────
+
+interface DropdownItem {
+  disabled?: boolean
+  label: string
+  value: string
+}
+
+function CalendarDropdown(props: DropdownProps) {
+  const { options, value, onChange, 'aria-label': ariaLabel } = props
+
+  const items: DropdownItem[] =
+    options?.map((option) => ({
+      disabled: option.disabled,
+      label: option.label,
+      value: option.value.toString(),
+    })) ?? []
+
+  const selectedItem = items.find((item) => item.value === value?.toString())
+
+  function handleValueChange(newValue: DropdownItem | null) {
+    if (onChange && newValue) {
+      const syntheticEvent = {
+        target: { value: newValue.value },
+      } as React.ChangeEvent<HTMLSelectElement>
+      onChange(syntheticEvent)
+    }
+  }
+
+  return (
+    <Combobox
+      aria-label={ariaLabel}
+      autoHighlight
+      items={items}
+      onValueChange={handleValueChange}
+      value={selectedItem}
+    >
+      <ComboboxInput
+        className="**:[input]:w-0 **:[input]:flex-1"
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      <ComboboxPopup aria-label={ariaLabel}>
+        <ComboboxEmpty>No items found.</ComboboxEmpty>
+        <ComboboxList>
+          {(item: DropdownItem) => (
+            <ComboboxItem disabled={item.disabled} key={item.value} value={item}>
+              {item.label}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxPopup>
+    </Combobox>
+  )
+}
+
+// ─── Birthday picker (dropdown month/year navigation) ────────────────────────
+
+interface BirthdayPickerProps {
+  value: string         // 'yyyy-MM-dd' or ''
+  onChange: (value: string) => void
+  placeholder?: string
+  className?: string
+}
+
+export function BirthdayPicker({
+  value,
+  onChange,
+  placeholder = 'Pick a date',
+  className,
+}: BirthdayPickerProps) {
+  const date = value ? parseISO(value) : undefined
+  const [open, setOpen] = useState(false)
+
+  function select(d: Date | undefined) {
+    onChange(d ? format(d, 'yyyy-MM-dd') : '')
+    if (d) setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            className={cn('w-full justify-start font-normal', !date && 'text-muted-foreground', className)}
+          />
+        }
+      >
+        <CalendarIcon className="size-4 shrink-0" />
+        {date ? format(date, 'd MMM yyyy') : <span>{placeholder}</span>}
+      </PopoverTrigger>
+      <PopoverPopup align="start" className="p-0">
+        <div className="flex flex-col">
+          <Calendar
+            captionLayout="dropdown"
+            components={{ Dropdown: CalendarDropdown }}
+            defaultMonth={date}
+            endMonth={new Date()}
+            mode="single"
+            onSelect={select}
+            selected={date}
+            startMonth={new Date(1900, 0)}
+          />
+          {date && (
+            <div className="border-t px-3 py-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start text-muted-foreground"
+                onClick={() => { onChange(''); setOpen(false) }}
+              >
+                Clear
+              </Button>
+            </div>
+          )}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  )
+}
 
 // ─── Single date picker ───────────────────────────────────────────────────────
 

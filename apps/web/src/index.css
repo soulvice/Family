@@ -232,13 +232,20 @@
   * {
     @apply border-border outline-ring/50;
     }
+  html {
+    @apply font-sans font-mono;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+    }
   body {
     @apply bg-background text-foreground;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
     }
   code, kbd, samp, pre {
     font-family: var(--font-mono);
     }
-  html {
-    @apply font-sans font-mono;
+  #root {
+    overflow-x: hidden;
     }
 }

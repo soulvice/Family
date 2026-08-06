@@ -19,6 +19,8 @@ export default defineConfig({
     proxy: {
       '/graphql': { target: 'http://localhost:6767', ws: true },
       '/dav': 'http://localhost:6767',
+      '/asset': 'http://localhost:6767',
+      '/immich': 'http://localhost:6767',
     },
   },
 })

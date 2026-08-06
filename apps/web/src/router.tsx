@@ -50,7 +50,11 @@ import { ChoresPage } from '@/pages/chores'
 import { SettingsLayout } from '@/pages/settings/index'
 import { FamilySettingsPage } from '@/pages/settings/family'
 import { LocaleSettingsPage } from '@/pages/settings/locale'
+import { AppearanceSettingsPage } from '@/pages/settings/appearance'
+import { CalendarsSettingsPage } from '@/pages/settings/calendars'
 import { S3SettingsPage } from '@/pages/settings/s3'
+import { ImmichSettingsPage } from '@/pages/settings/immich'
+import { PhotosPage } from '@/pages/photos'
 
 function AuthGate() {
   const { user, loading } = useAuth()
@@ -165,6 +169,7 @@ export const router = createBrowserRouter([
           { path: '/calendar', element: <CalendarPage /> },
           { path: '/chores', element: <ChoresPage /> },
           { path: '/reminders', element: <RemindersPage /> },
+          { path: '/photos', element: <PhotosPage /> },
           {
             path: '/settings',
             element: <SettingsLayout />,
@@ -172,7 +177,10 @@ export const router = createBrowserRouter([
               { index: true, element: <Navigate to="/settings/family" replace /> },
               { path: 'family', element: <FamilySettingsPage /> },
               { path: 'locale', element: <LocaleSettingsPage /> },
+              { path: 'appearance', element: <AppearanceSettingsPage /> },
+              { path: 'calendars', element: <CalendarsSettingsPage /> },
               { path: 'storage', element: <S3SettingsPage /> },
+              { path: 'immich', element: <ImmichSettingsPage /> },
             ],
           },
           { path: '*', element: <ComingSoonPage /> },

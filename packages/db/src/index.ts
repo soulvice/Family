@@ -31,6 +31,9 @@ const columnMigrations = [
   'ALTER TABLE calendar_events ADD COLUMN color TEXT',
   'ALTER TABLE calendar_events ADD COLUMN exceptions TEXT',
   'ALTER TABLE family_members ADD COLUMN alias TEXT',
+  'ALTER TABLE chores ADD COLUMN is_core INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE chores ADD COLUMN is_multi INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE users ADD COLUMN birthday TEXT',
 ]
 for (const m of columnMigrations) {
   try { db.exec(m) } catch { /* column already exists */ }

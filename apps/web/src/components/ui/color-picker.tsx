@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { cn } from '@/lib/utils'
+import { Popover, PopoverTrigger, PopoverPopup } from '@/components/ui/popover'
 
 // ─── Colour math ──────────────────────────────────────────────────────────────
 
@@ -49,9 +50,11 @@ export const COLOR_SWATCHES = [
 export function ColorPickerPanel({
   color,
   onChange,
+  className,
 }: {
   color: string
   onChange: (hex: string) => void
+  className?: string
 }) {
   const safe = isValidHex(color) ? color : '#6366f1'
   const [hsv, setHsv] = useState<[number, number, number]>(() => hexToHsv(safe))
@@ -79,7 +82,7 @@ export function ColorPickerPanel({
   }
 
   return (
-    <div className="mt-2 rounded-lg border bg-muted/40 p-3">
+    <div className={cn('mt-2 rounded-lg border bg-muted/40 p-3', className)}>
       {/* SV grid */}
       <div
         ref={svRef}
@@ -146,6 +149,92 @@ export function ColorPickerPanel({
         <span className="ml-auto font-mono text-xs text-muted-foreground">
           {hsvToHex(h, s, v).toUpperCase()}
         </span>
+      </div>
+    </div>
+  )
+}
+
+// ─── Popover picker (inline swatches + custom button that opens popover) ─────
+//
+// Swatches render inline as circles (same UX as before).
+// Only the custom "+" swatch opens a popover with the full HSV picker.
+
+export function ColorPickerPopover({
+  value,
+  onChange,
+  nullable = false,
+  nullLabel = 'Default color',
+}: {
+  value: string | null
+  onChange: (hex: string | null) => void
+  nullable?: boolean
+  nullLabel?: string
+}) {
+  const isCustom = value != null && !COLOR_SWATCHES.includes(value)
+
+  return (
+    <div className="flex flex-col gap-2">
+      {nullable && (
+        <div className="flex items-center justify-between">
+          {value != null ? (
+            <button
+              type="button"
+              onClick={() => onChange(null)}
+              className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Reset to {nullLabel.toLowerCase()}
+            </button>
+          ) : (
+            <span className="text-xs text-muted-foreground">Using {nullLabel.toLowerCase()}</span>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-1.5 items-center">
+        {COLOR_SWATCHES.map((hex) => (
+          <button
+            key={hex}
+            type="button"
+            title={hex}
+            onClick={() => onChange(hex)}
+            className="size-[22px] flex-shrink-0 rounded-full transition-transform hover:scale-110"
+            style={{
+              background: hex,
+              border: value === hex ? '2px solid var(--color-foreground)' : '2px solid transparent',
+              outline: value === hex ? `2px solid ${hex}` : 'none',
+              outlineOffset: 1,
+            }}
+          />
+        ))}
+
+        {/* Custom swatch — opens a popover with the full HSV picker */}
+        <Popover>
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                title={isCustom ? value! : 'Custom color'}
+                className="flex size-[22px] flex-shrink-0 items-center justify-center rounded-full text-sm leading-none transition-transform hover:scale-110"
+                style={{
+                  background: isCustom ? value! : 'var(--color-muted)',
+                  border: isCustom
+                    ? '2px solid var(--color-muted-foreground)'
+                    : '2px dashed var(--color-muted-foreground)',
+                  color: 'var(--color-muted-foreground)',
+                }}
+              />
+            }
+          >
+            {!isCustom && <span style={{ marginTop: -1 }}>+</span>}
+          </PopoverTrigger>
+          <PopoverPopup align="start" className="w-64 p-0! overflow-hidden">
+            <ColorPickerPanel
+              color={isCustom ? value! : '#6366f1'}
+              onChange={(hex) => onChange(hex)}
+              className="m-0 rounded-none border-none bg-transparent"
+            />
+          </PopoverPopup>
+        </Popover>
       </div>
     </div>
   )

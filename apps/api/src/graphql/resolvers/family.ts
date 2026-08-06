@@ -66,6 +66,7 @@ export const familyResolvers = {
   FamilyMember: {
     joinedAt: (r: DbFamilyMember) => r.joined_at,
     alias: (r: DbFamilyMember) => r.alias,
+    immichPersonId: (r: DbFamilyMember) => r.immich_person_id,
     family: (r: DbFamilyMember, _: unknown, ctx: Context) =>
       ctx.db.prepare('SELECT * FROM families WHERE id = ?').get(r.family_id),
     user: (r: DbFamilyMember, _: unknown, ctx: Context) =>
@@ -202,6 +203,34 @@ export const familyResolvers = {
       requireFamilyRole(ctx, member.family_id, ['OWNER'])
       ctx.db.prepare('DELETE FROM family_members WHERE id = ?').run(memberId)
       return true
+    },
+
+    adjustPoints: (
+      _: unknown,
+      { memberId, delta }: { memberId: string; delta: number },
+      ctx: Context,
+    ) => {
+      const member = ctx.db
+        .prepare('SELECT * FROM family_members WHERE id = ?')
+        .get(memberId) as unknown as DbFamilyMember | null
+      if (!member) throw new GraphQLError('Member not found')
+      requireFamilyRole(ctx, member.family_id, ['OWNER', 'PARENT', 'GUARDIAN'])
+      ctx.db.prepare('UPDATE family_members SET points = points + ? WHERE id = ?').run(delta, memberId)
+      return ctx.db.prepare('SELECT * FROM family_members WHERE id = ?').get(memberId)
+    },
+
+    resetPoints: (
+      _: unknown,
+      { memberId }: { memberId: string },
+      ctx: Context,
+    ) => {
+      const member = ctx.db
+        .prepare('SELECT * FROM family_members WHERE id = ?')
+        .get(memberId) as unknown as DbFamilyMember | null
+      if (!member) throw new GraphQLError('Member not found')
+      requireFamilyRole(ctx, member.family_id, ['OWNER', 'PARENT', 'GUARDIAN'])
+      ctx.db.prepare('UPDATE family_members SET points = 0 WHERE id = ?').run(memberId)
+      return ctx.db.prepare('SELECT * FROM family_members WHERE id = ?').get(memberId)
     },
   },
 }

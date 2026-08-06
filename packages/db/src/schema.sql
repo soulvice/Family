@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   accent_color  TEXT NOT NULL DEFAULT '#6366f1',
   pin_hash      TEXT,
   timezone      TEXT,
+  birthday      TEXT,
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -39,8 +40,9 @@ CREATE TABLE IF NOT EXISTS family_members (
   user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role      TEXT NOT NULL DEFAULT 'CHILD' CHECK (role IN ('OWNER','PARENT','GUARDIAN','CHILD')),
   points    INTEGER NOT NULL DEFAULT 0,
-  alias     TEXT,
-  joined_at TEXT NOT NULL DEFAULT (datetime('now')),
+  alias             TEXT,
+  immich_person_id  TEXT,
+  joined_at         TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(family_id, user_id)
 );
 
@@ -108,6 +110,8 @@ CREATE TABLE IF NOT EXISTS chores (
   description TEXT,
   point_value INTEGER NOT NULL DEFAULT 10,
   recurrence  TEXT,
+  is_core     INTEGER NOT NULL DEFAULT 0,
+  is_multi    INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );

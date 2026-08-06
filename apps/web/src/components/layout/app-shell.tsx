@@ -10,14 +10,14 @@ export function AppShell() {
       <AnchoredToastProvider>
         <SidebarProvider>
           <AppSidebar />
-          <SidebarInset>
-            <header className="flex h-12 items-center gap-2 border-b px-4">
+          <SidebarInset className="min-w-0">
+            <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
               <SidebarTrigger />
               <div className="ml-auto">
                 <ThemeToggle />
               </div>
             </header>
-            <main className="flex-1 overflow-auto p-6">
+            <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6">
               <Outlet />
             </main>
           </SidebarInset>

@@ -9,6 +9,7 @@ export interface DbUser {
   accent_color: string
   pin_hash: string | null
   timezone: string | null
+  birthday: string | null
   created_at: string
   updated_at: string
 }
@@ -38,6 +39,7 @@ export interface DbFamilyMember {
   role: 'OWNER' | 'PARENT' | 'GUARDIAN' | 'CHILD'
   points: number
   alias: string | null
+  immich_person_id: string | null
   joined_at: string
 }
 
@@ -100,6 +102,8 @@ export interface DbChore {
   description: string | null
   point_value: number
   recurrence: string | null
+  is_core: number // 0 | 1
+  is_multi: number // 0 | 1
   created_at: string
   updated_at: string
 }

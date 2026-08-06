@@ -13,7 +13,7 @@ export interface Context {
   setCookie: (value: string) => void
 }
 
-function parseCookie(header: string | null, name: string): string | null {
+export function parseCookieHeader(header: string | null, name: string): string | null {
   if (!header) return null
   for (const part of header.split(';')) {
     const eq = part.indexOf('=')
@@ -57,7 +57,7 @@ export async function createContext(request: Request, cookieJar: string[] = []):
     }
   }
 
-  const refreshTokenCookie = parseCookie(request.headers.get('cookie'), REFRESH_COOKIE)
+  const refreshTokenCookie = parseCookieHeader(request.headers.get('cookie'), REFRESH_COOKIE)
 
   return {
     db,

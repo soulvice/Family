@@ -3,11 +3,12 @@ import { useQuery, useMutation, useSubscription } from 'urql'
 import {
   addMonths, subMonths,
   addWeeks, subWeeks,
+  addDays, subDays,
   startOfMonth, endOfMonth,
   startOfWeek, endOfWeek,
   eachDayOfInterval,
   format, parseISO,
-  isSameMonth, isSameDay, isToday,
+  isSameMonth,
   differenceInDays,
 } from 'date-fns'
 import {
@@ -43,8 +44,11 @@ import {
 } from '@/lib/gql'
 import { useAuth } from '@/contexts/auth-context'
 import { DatePicker, DateRangePicker, DateTimePicker } from '@/components/ui/date-picker'
-import { ColorPicker } from '@/components/ui/color-picker'
+import { ColorPickerPopover } from '@/components/ui/color-picker'
 import { cn } from '@/lib/utils'
+import { toTzDate, formatInTz } from '@/lib/tz'
+import { TZDate, tzOffset } from '@date-fns/tz'
+import { useTimezone } from '@/contexts/timezone-context'
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -58,7 +62,7 @@ const HOURS = Array.from({ length: DAY_END - DAY_START }, (_, i) => DAY_START + 
 const BAR_H = 20        // height of each multi-day bar row (px)
 const DATE_ZONE_H = 28  // height of date-number row in month cells (px)
 
-type ViewMode = 'month' | 'week'
+type ViewMode = 'month' | 'week' | 'day'
 
 // ─── Recurrence helpers ───────────────────────────────────────────────────────
 
@@ -124,28 +128,74 @@ function nextOccurrence(dateStr: string, rec: ParsedRecurrence): string | null {
 interface ExpandedEvent extends GqlEvent {
   calendarId: string
   calendarColor: string
+  isBirthday?: boolean
+}
+
+interface BirthdayMember {
+  alias: string | null
+  user: { id: string; displayName: string; accentColor: string; birthday: string | null }
+}
+
+function generateBirthdayEvents(
+  members: BirthdayMember[],
+  viewStart: Date,
+  viewEnd: Date,
+): ExpandedEvent[] {
+  const results: ExpandedEvent[] = []
+  const startYear = viewStart.getFullYear()
+  const endYear = viewEnd.getFullYear()
+
+  for (const m of members) {
+    if (!m.user.birthday) continue
+    const [, moStr, dyStr] = m.user.birthday.split('-')
+    const mo = parseInt(moStr!, 10) - 1
+    const dy = parseInt(dyStr!, 10)
+    const name = m.alias ?? m.user.displayName
+
+    for (let yr = startYear; yr <= endYear; yr++) {
+      const bday = new Date(yr, mo, dy)
+      if (bday < viewStart || bday > viewEnd) continue
+      const dateStr = format(bday, 'yyyy-MM-dd')
+      results.push({
+        id: `__birthday__${m.user.id}__${yr}`,
+        calendarId: '__birthdays__',
+        calendarColor: m.user.accentColor,
+        title: `🎂 ${name}'s birthday`,
+        description: null,
+        location: null,
+        start: `${dateStr}T00:00:00.000Z`,
+        end: `${dateStr}T00:00:00.000Z`,
+        allDay: true,
+        recurrence: null,
+        exceptions: null,
+        color: m.user.accentColor,
+        isBirthday: true,
+      })
+    }
+  }
+  return results
 }
 
 function expandEvents(
   calendars: GqlCalendar[],
   viewStart: Date,
   viewEnd: Date,
+  tz: string,
 ): ExpandedEvent[] {
   const results: ExpandedEvent[] = []
-  const rangeStart = format(viewStart, 'yyyy-MM-dd')
-  const rangeEnd = format(viewEnd, 'yyyy-MM-dd')
+  const rangeStart = formatInTz(viewStart, 'yyyy-MM-dd', tz)
+  const rangeEnd = formatInTz(viewEnd, 'yyyy-MM-dd', tz)
 
   for (const cal of calendars) {
-    // Personal calendars use the owner's accent colour; shared/family calendars use cal.color
     const calendarColor = cal.owner?.accentColor ?? cal.color
 
     for (const ev of cal.events) {
-      // Use local-date representation so UTC-stored times don't shift the date for UTC± users
-      const evStartDate = format(parseISO(ev.start), 'yyyy-MM-dd')
+      // Extract date in the user's timezone so events land in the correct day column
+      const evStartDate = formatInTz(ev.start, 'yyyy-MM-dd', tz)
       const rec = parseRecurrence(ev.recurrence)
 
       if (!rec) {
-        const evEndDate = format(parseISO(ev.end), 'yyyy-MM-dd')
+        const evEndDate = formatInTz(ev.end, 'yyyy-MM-dd', tz)
         if (evStartDate <= rangeEnd && evEndDate >= rangeStart) {
           results.push({ ...ev, calendarId: cal.id, calendarColor })
         }
@@ -155,15 +205,20 @@ function expandEvents(
       let cur = evStartDate
       let safety = 0
       const durationMs = new Date(ev.end).getTime() - new Date(ev.start).getTime()
-      // Preserve the local time-of-day for recurring instances
-      const localTimeStr = format(parseISO(ev.start), "HH:mm:ss.SSS")
+      // Preserve the wall-clock time in the user's timezone for recurring instances
+      const localTimeStr = formatInTz(ev.start, "HH:mm:ss.SSS", tz)
       const exceptions = new Set<string>(ev.exceptions ? JSON.parse(ev.exceptions) as string[] : [])
 
       while (cur <= rangeEnd && safety < 500) {
         safety++
         if (rec.endDate && cur > rec.endDate) break
         if (cur >= rangeStart && !exceptions.has(cur)) {
-          const instanceStart = new Date(`${cur}T${localTimeStr}`).toISOString()
+          // Convert "localTimeStr on cur" from user-tz to UTC.
+          // Append Z so the string is parsed as UTC — without it, browsers
+          // interpret it as local time and the offset below would be applied twice.
+          const naiveUtc = new Date(`${cur}T${localTimeStr}Z`)
+          const offsetMin = new TZDate(naiveUtc, tz).getTimezoneOffset()
+          const instanceStart = new Date(naiveUtc.getTime() + offsetMin * 60_000).toISOString()
           const instanceEnd = new Date(new Date(instanceStart).getTime() + durationMs).toISOString()
           results.push({
             ...ev,
@@ -198,6 +253,16 @@ function snapMins(mins: number, step = 15): number {
 function minsToTimeStr(mins: number): string {
   const h = Math.floor(mins / 60), m = mins % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
+// Convert a "YYYY-MM-DDTHH:mm" string entered in the user's timezone to UTC ISO.
+function localInputToUtc(val: string, tz: string): string {
+  const [datePart, timePart] = val.split('T')
+  const [yr, mo, dy] = datePart!.split('-').map(Number)
+  const [h, m] = (timePart ?? '00:00').split(':').map(Number)
+  const naiveMs = Date.UTC(yr!, mo! - 1, dy!, h, m, 0, 0)
+  const offset = tzOffset(tz, new Date(naiveMs))
+  return new Date(naiveMs - offset * 60_000).toISOString()
 }
 function fmtHour(h: number): string {
   if (h === 0) return '12am'
@@ -329,6 +394,7 @@ function TimeGridClickLayer({ onCreate }: { onCreate: (startMins: number, endMin
 interface EventDialogProps {
   calendars: GqlCalendar[]
   calOwnerAliasMap: Map<string, string | null>
+  tz: string
   editEvent?: ExpandedEvent
   defaultDate?: Date
   defaultStartMins?: number
@@ -353,6 +419,7 @@ const WEEKDAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 function EventDialog({
   calendars,
   calOwnerAliasMap,
+  tz,
   editEvent,
   defaultDate,
   defaultStartMins,
@@ -375,18 +442,18 @@ function EventDialog({
   const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<'occurrence' | 'series' | null>(null)
 
-  // Date/time state (local strings)
+  // Date/time state — always in the user's profile timezone, never the machine's
   const initStart = (() => {
-    if (editEvent) return editEvent.allDay ? editEvent.start.slice(0, 10) : format(parseISO(editEvent.start), "yyyy-MM-dd'T'HH:mm")
-    if (defaultDate && defaultStartMins !== undefined) return `${format(defaultDate, 'yyyy-MM-dd')}T${minsToTimeStr(defaultStartMins)}`
-    if (defaultDate) return format(defaultDate, "yyyy-MM-dd'T'09:00")
-    return format(new Date(), "yyyy-MM-dd'T'09:00")
+    if (editEvent) return editEvent.allDay ? editEvent.start.slice(0, 10) : formatInTz(editEvent.start, "yyyy-MM-dd'T'HH:mm", tz)
+    if (defaultDate && defaultStartMins !== undefined) return `${formatInTz(defaultDate, 'yyyy-MM-dd', tz)}T${minsToTimeStr(defaultStartMins)}`
+    if (defaultDate) return `${formatInTz(defaultDate, 'yyyy-MM-dd', tz)}T09:00`
+    return `${formatInTz(new Date(), 'yyyy-MM-dd', tz)}T09:00`
   })()
   const initEnd = (() => {
-    if (editEvent) return editEvent.allDay ? editEvent.end.slice(0, 10) : format(parseISO(editEvent.end), "yyyy-MM-dd'T'HH:mm")
-    if (defaultDate && defaultEndMins !== undefined) return `${format(defaultDate, 'yyyy-MM-dd')}T${minsToTimeStr(defaultEndMins)}`
-    if (defaultDate) return format(defaultDate, "yyyy-MM-dd'T'10:00")
-    return format(new Date(), "yyyy-MM-dd'T'10:00")
+    if (editEvent) return editEvent.allDay ? editEvent.end.slice(0, 10) : formatInTz(editEvent.end, "yyyy-MM-dd'T'HH:mm", tz)
+    if (defaultDate && defaultEndMins !== undefined) return `${formatInTz(defaultDate, 'yyyy-MM-dd', tz)}T${minsToTimeStr(defaultEndMins)}`
+    if (defaultDate) return `${formatInTz(defaultDate, 'yyyy-MM-dd', tz)}T10:00`
+    return `${formatInTz(new Date(), 'yyyy-MM-dd', tz)}T10:00`
   })()
 
   const [startVal, setStartVal] = useState(initStart)
@@ -415,9 +482,9 @@ function EventDialog({
     if (!title) { setFormError('Title is required'); return }
     if (!startVal) { setFormError('Start date is required'); return }
 
-    const start = allDay ? `${startVal.slice(0, 10)}T00:00:00.000Z` : new Date(startVal).toISOString()
+    const start = allDay ? `${startVal.slice(0, 10)}T00:00:00.000Z` : localInputToUtc(startVal, tz)
     const endRaw = endVal || startVal
-    const end = allDay ? `${endRaw.slice(0, 10)}T23:59:59.999Z` : new Date(endRaw).toISOString()
+    const end = allDay ? `${endRaw.slice(0, 10)}T23:59:59.999Z` : localInputToUtc(endRaw, tz)
 
     const recInterval = Math.max(1, Math.round(Number(fd.get('recInterval') ?? 1) || 1))
     const recurrence = recType !== 'none'
@@ -474,7 +541,7 @@ function EventDialog({
     setDeleting(true)
     try {
       const baseId = editEvent.id.split('::')[0]!
-      const occurrenceDate = format(parseISO(editEvent.start), 'yyyy-MM-dd')
+      const occurrenceDate = formatInTz(editEvent.start, 'yyyy-MM-dd', tz)
       const result = await deleteOccurrence({ id: baseId, date: occurrenceDate })
       if (result.error) throw new Error(result.error.graphQLErrors[0]?.message ?? 'Delete failed')
       onOccurrenceDeleted(result.data.deleteOccurrence)
@@ -585,7 +652,10 @@ function EventDialog({
             <Input name="description" defaultValue={editEvent?.description ?? ''} placeholder="Optional" />
           </Field>
 
-          <ColorPicker value={eventColor} onChange={setEventColor} label="Event color" />
+          <div>
+            <p className="text-sm font-medium mb-2">Event color</p>
+            <ColorPickerPopover value={eventColor} onChange={setEventColor} nullable nullLabel="Calendar default" />
+          </div>
 
           {/* Recurrence */}
           <div className="rounded-lg border p-3 flex flex-col gap-3">
@@ -740,11 +810,13 @@ interface MBar {
 function MonthGrid({
   month,
   expanded,
+  tz,
   onDayClick,
   onEventClick,
 }: {
   month: Date
   expanded: ExpandedEvent[]
+  tz: string
   onDayClick: (date: Date) => void
   onEventClick: (ev: ExpandedEvent) => void
 }) {
@@ -758,8 +830,8 @@ function MonthGrid({
   const singleByDay = useMemo(() => {
     const m = new Map<string, ExpandedEvent[]>()
     for (const ev of expanded) {
-      const startDate = ev.start.slice(0, 10)
-      const endDate = ev.end.slice(0, 10)
+      const startDate = formatInTz(ev.start, 'yyyy-MM-dd', tz)
+      const endDate = formatInTz(ev.end, 'yyyy-MM-dd', tz)
       const isMultiDay = ev.allDay && endDate > startDate
       if (isMultiDay) continue
       const key = startDate
@@ -768,7 +840,7 @@ function MonthGrid({
       m.set(key, arr)
     }
     return m
-  }, [expanded])
+  }, [expanded, tz])
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -858,9 +930,9 @@ function MonthGrid({
 
               {/* Day cells */}
               {week.map((day, ci) => {
-                const key = format(day, 'yyyy-MM-dd')
+                const key = formatInTz(day, 'yyyy-MM-dd', tz)
                 const inMonth = isSameMonth(day, month)
-                const todayDay = isToday(day)
+                const todayDay = formatInTz(day, 'yyyy-MM-dd', tz) === formatInTz(new Date(), 'yyyy-MM-dd', tz)
                 const dayEvents = (singleByDay.get(key) ?? []).slice(0, 4)
                 const totalDayEvs = singleByDay.get(key)?.length ?? 0
                 const barOffset = (rowsByCol[ci] ?? 0) * BAR_H
@@ -886,7 +958,7 @@ function MonthGrid({
                           !inMonth ? 'text-muted-foreground' : '',
                         )}
                       >
-                        {format(day, 'd')}
+                        {formatInTz(day, 'd', tz)}
                       </span>
                     </div>
 
@@ -906,7 +978,7 @@ function MonthGrid({
                         >
                           {!ev.allDay && (
                             <span className="mr-1 opacity-80">
-                              {format(parseISO(ev.start), 'h:mm')}
+                              {formatInTz(ev.start, 'h:mm', tz)}
                             </span>
                           )}
                           {ev.title}
@@ -929,40 +1001,47 @@ function MonthGrid({
   )
 }
 
-// ─── Week grid ────────────────────────────────────────────────────────────────
+// ─── Time grid (week + day view) ─────────────────────────────────────────────
 
-function WeekGrid({
-  weekStart,
+function TimeGrid({
+  days,
   expanded,
+  tz,
   onDayClick,
   onEventClick,
   onTimedCreate,
 }: {
-  weekStart: Date
+  days: Date[]
   expanded: ExpandedEvent[]
+  tz: string
   onDayClick: (date: Date) => void
   onEventClick: (ev: ExpandedEvent) => void
   onTimedCreate: (date: Date, startMins: number, endMins: number) => void
 }) {
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(weekStart)
-    d.setDate(d.getDate() + i)
-    return d
-  })
-
+  const numDays = days.length
   const gridRef = useRef<HTMLDivElement>(null)
+
+  // Live current-time indicator — updates every minute, uses user's timezone
+  const getNowMins = () => {
+    const n = new TZDate(new Date(), tz)
+    return n.getHours() * 60 + n.getMinutes()
+  }
+  const [nowMins, setNowMins] = useState(getNowMins)
+  useEffect(() => {
+    const id = setInterval(() => setNowMins(getNowMins()), 60_000)
+    return () => clearInterval(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tz])
 
   // Scroll to 7am on mount
   useEffect(() => {
-    if (gridRef.current) {
-      gridRef.current.scrollTop = 7 * HOUR_H
-    }
+    if (gridRef.current) gridRef.current.scrollTop = 7 * HOUR_H - 20
   }, [])
 
-  // All-day band multi-day bars
-  const wkDates = days.map((d) => format(d, 'yyyy-MM-dd'))
+  // All-day band bars — use user's timezone to get the correct calendar date
+  const wkDates = days.map((d) => formatInTz(d, 'yyyy-MM-dd', tz))
   const wkFirst = wkDates[0]!
-  const wkLast = wkDates[6]!
+  const wkLast = wkDates[numDays - 1]!
 
   const allDayMultiDay = expanded.filter((ev) => {
     if (!ev.allDay) return false
@@ -971,7 +1050,7 @@ function WeekGrid({
     return e > s && s <= wkLast && e >= wkFirst
   })
 
-  const wkRowsByCol = new Array(7).fill(0) as number[]
+  const wkRowsByCol = new Array(numDays).fill(0) as number[]
   const wkBars: MBar[] = []
   for (const ev of allDayMultiDay) {
     const sDate = ev.start.slice(0, 10) < wkFirst ? wkFirst : ev.start.slice(0, 10)
@@ -991,211 +1070,223 @@ function WeekGrid({
   }
   const allDayBandH = Math.max(32, (Math.max(0, ...wkRowsByCol) + 1) * BAR_H + 8)
 
-  // Per-day timed events layout
+  // Per-day timed events — key is the date in the user's timezone
   const timedByDay = useMemo(() => {
     const m = new Map<string, ExpandedEvent[]>()
     for (const ev of expanded) {
       if (ev.allDay) continue
-      const key = ev.start.slice(0, 10)
+      const key = formatInTz(ev.start, 'yyyy-MM-dd', tz)
       const arr = m.get(key) ?? []
       arr.push(ev)
       m.set(key, arr)
     }
     return m
-  }, [expanded])
+  }, [expanded, tz])
 
   return (
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden rounded-lg border">
-      {/* Column headers */}
-      <div className="flex border-b bg-muted/30 flex-shrink-0" style={{ paddingLeft: TIME_COL_W }}>
-        {days.map((d, i) => {
-          const todayDay = isToday(d)
-          return (
-            <div
-              key={i}
-              className="flex flex-1 flex-col items-center py-2 cursor-pointer hover:bg-accent/50"
-              onClick={() => onDayClick(d)}
-            >
-              <span className="text-xs font-medium text-muted-foreground">{DAY_LABELS[d.getDay()]}</span>
-              <span className={cn(
-                'flex size-7 items-center justify-center rounded-full text-sm font-semibold mt-0.5',
-                todayDay ? 'bg-primary text-primary-foreground' : '',
-              )}>
-                {format(d, 'd')}
-              </span>
-            </div>
-          )
-        })}
-      </div>
+      {/*
+        Single vertically-scrollable container. Putting header, all-day band,
+        and time grid in the SAME overflow container means the scrollbar width
+        applies equally to all sections — columns stay perfectly aligned.
+      */}
+      <div ref={gridRef} className="flex flex-col flex-1 overflow-y-auto">
 
-      {/* All-day band */}
-      <div className="relative flex flex-shrink-0 border-b" style={{ height: allDayBandH }}>
-        {/* Time label */}
-        <div
-          className="flex items-start justify-end border-r bg-muted/30 pt-1 pr-2"
-          style={{ width: TIME_COL_W, flexShrink: 0 }}
-        >
-          <span className="text-[10px] text-muted-foreground">all‑day</span>
-        </div>
-        {/* Day cells */}
-        <div className="relative flex flex-1">
-          <div className="grid flex-1" style={{ gridTemplateColumns: `repeat(7, 1fr)` }}>
+        {/* ── Sticky combined header (day names + all-day band) ── */}
+        <div className="sticky top-0 z-20 bg-background flex-shrink-0">
+
+          {/* Day name / number row */}
+          <div className="flex border-b bg-muted/30">
+            {/* Time gutter spacer */}
+            <div className="border-r bg-muted/30 flex-shrink-0" style={{ width: TIME_COL_W }} />
             {days.map((d, i) => {
-              const key = format(d, 'yyyy-MM-dd')
-              const singleAllDay = expanded.filter(
-                (ev) => ev.allDay && ev.start.slice(0, 10) === key && ev.end.slice(0, 10) === key
-              )
+              const todayDay = formatInTz(d, 'yyyy-MM-dd', tz) === formatInTz(new Date(), 'yyyy-MM-dd', tz)
               return (
                 <div
                   key={i}
-                  className="border-r last:border-r-0 px-0.5 pt-1"
-                  style={{ paddingTop: (wkRowsByCol[i] ?? 0) * BAR_H + 4 }}
+                  className="flex flex-1 flex-col items-center py-2 cursor-pointer hover:bg-accent/50 border-r last:border-r-0"
+                  onClick={() => onDayClick(d)}
                 >
-                  {singleAllDay.map((ev) => (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      onClick={() => onEventClick(ev)}
-                      className="mb-0.5 w-full truncate rounded px-1 py-px text-left text-[11px] font-medium text-white hover:opacity-80"
-                      style={{ backgroundColor: ev.color ?? ev.calendarColor }}
-                    >
-                      {ev.title}
-                    </button>
-                  ))}
+                  <span className="text-xs font-medium text-muted-foreground">{DAY_LABELS[toTzDate(d, tz).getDay()]}</span>
+                  <span className={cn(
+                    'flex size-7 items-center justify-center rounded-full text-sm font-semibold mt-0.5',
+                    todayDay ? 'bg-primary text-primary-foreground' : '',
+                  )}>
+                    {formatInTz(d, 'd', tz)}
+                  </span>
                 </div>
               )
             })}
           </div>
-          {/* Multi-day bars overlaid */}
-          {wkBars.map((bar, bi) => {
-            const bl = bar.clippedLeft, br = bar.clippedRight
-            const c = bar.color
-            return (
-              <button
-                key={bi}
-                type="button"
-                title={bar.label}
-                onClick={() => onEventClick(bar.ev)}
-                className="absolute flex items-center truncate text-[11px] font-semibold hover:opacity-80"
-                style={{
-                  top: bar.row * BAR_H + 2,
-                  left: `calc(${(bar.startCol / 7) * 100}% + ${bl ? 0 : 2}px)`,
-                  width: `calc(${((bar.endCol - bar.startCol + 1) / 7) * 100}% - ${bl ? 0 : 2}px - ${br ? 0 : 2}px)`,
-                  height: BAR_H - 4,
-                  background: `color-mix(in srgb, ${c} 22%, transparent)`,
-                  border: `1px solid color-mix(in srgb, ${c} 35%, transparent)`,
-                  borderLeft: bl ? 'none' : undefined,
-                  borderRight: br ? 'none' : undefined,
-                  borderRadius: `${bl ? 0 : 3}px ${br ? 0 : 3}px ${br ? 0 : 3}px ${bl ? 0 : 3}px`,
-                  color: c,
-                  paddingLeft: '0.3rem',
-                  zIndex: 8,
-                }}
-              >
-                {!bl && bar.label}
-              </button>
-            )
-          })}
-        </div>
-      </div>
 
-      {/* Time grid */}
-      <div ref={gridRef} className="flex flex-1 overflow-y-auto">
-        {/* Hour labels */}
-        <div className="relative flex-shrink-0 border-r bg-muted/30" style={{ width: TIME_COL_W, height: TOTAL_GRID_H }}>
-          {HOURS.map((h) => (
+          {/* All-day band */}
+          <div className="relative flex border-b" style={{ minHeight: allDayBandH }}>
             <div
-              key={h}
-              className="absolute right-0 flex w-full items-start justify-end pr-2"
-              style={{ top: (h - DAY_START) * HOUR_H - 9, height: HOUR_H }}
+              className="flex items-start justify-end border-r bg-muted/30 pt-1 pr-2 flex-shrink-0"
+              style={{ width: TIME_COL_W }}
             >
-              {h > 0 && (
-                <span className="text-[10px] text-muted-foreground">{fmtHour(h)}</span>
-              )}
+              <span className="text-[10px] text-muted-foreground">all‑day</span>
             </div>
-          ))}
-        </div>
-
-        {/* Day columns */}
-        <div className="flex flex-1" style={{ height: TOTAL_GRID_H }}>
-          {days.map((d, i) => {
-            const key = format(d, 'yyyy-MM-dd')
-            const colEvents = timedByDay.get(key) ?? []
-            const layouts = layoutTimedEvents(colEvents)
-
-            return (
-              <div
-                key={i}
-                className="relative flex-1 border-r last:border-r-0"
-                style={{ height: TOTAL_GRID_H }}
-              >
-                {/* Hour lines */}
-                {HOURS.map((h) => (
-                  <div
-                    key={h}
-                    className="absolute left-0 right-0 border-t border-border/40"
-                    style={{ top: (h - DAY_START) * HOUR_H }}
-                  />
-                ))}
-
-                {/* Current time line */}
-                {isToday(d) && (() => {
-                  const now = new Date()
-                  const mins = now.getHours() * 60 + now.getMinutes()
-                  const y = minsToY(mins)
-                  if (y < 0 || y > TOTAL_GRID_H) return null
+            <div className="relative flex-1">
+              {/* Single-day all-day chips */}
+              <div className="grid h-full" style={{ gridTemplateColumns: `repeat(${numDays}, 1fr)` }}>
+                {days.map((d, i) => {
+                  const key = formatInTz(d, 'yyyy-MM-dd', tz)
+                  const singleAllDay = expanded.filter(
+                    (ev) => ev.allDay && formatInTz(ev.start, 'yyyy-MM-dd', tz) === key && formatInTz(ev.end, 'yyyy-MM-dd', tz) === key
+                  )
                   return (
                     <div
-                      className="absolute left-0 right-0 border-t-2 border-primary"
-                      style={{ top: y, zIndex: 10 }}
+                      key={i}
+                      className="border-r last:border-r-0 px-0.5"
+                      style={{ paddingTop: (wkRowsByCol[i] ?? 0) * BAR_H + 4 }}
                     >
-                      <div className="absolute -left-1 -top-1.5 size-2.5 rounded-full bg-primary" />
+                      {singleAllDay.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={() => onEventClick(ev)}
+                          className="mb-0.5 w-full truncate rounded px-1 py-px text-left text-[11px] font-medium text-white hover:opacity-80"
+                          style={{ backgroundColor: ev.color ?? ev.calendarColor }}
+                        >
+                          {ev.title}
+                        </button>
+                      ))}
                     </div>
-                  )
-                })()}
-
-                {/* Click-drag layer */}
-                <TimeGridClickLayer
-                  onCreate={(startMins, endMins) => onTimedCreate(d, startMins, endMins)}
-                />
-
-                {/* Timed events */}
-                {layouts.map(({ ev, col, totalCols }) => {
-                  const startMins = new Date(ev.start).getHours() * 60 + new Date(ev.start).getMinutes()
-                  const endMins = new Date(ev.end).getHours() * 60 + new Date(ev.end).getMinutes()
-                  const top = minsToY(startMins)
-                  const height = Math.max(minsToY(endMins) - top, HOUR_H / 2)
-                  const widthPct = 100 / totalCols
-                  const leftPct = col * widthPct
-                  const rec = parseRecurrence(ev.recurrence)
-                  return (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); onEventClick(ev) }}
-                      className="absolute flex flex-col overflow-hidden rounded px-1 py-0.5 text-left text-[11px] text-white hover:opacity-80 transition-opacity"
-                      style={{
-                        top,
-                        height,
-                        left: `calc(${leftPct}% + 1px)`,
-                        width: `calc(${widthPct}% - 2px)`,
-                        backgroundColor: ev.color ?? ev.calendarColor,
-                        zIndex: 5,
-                      }}
-                      title={ev.title}
-                    >
-                      <span className="font-semibold truncate">{ev.title}</span>
-                      <span className="opacity-80 truncate">
-                        {format(parseISO(ev.start), 'h:mm')}–{format(parseISO(ev.end), 'h:mm a')}
-                        {rec && ' ↺'}
-                      </span>
-                    </button>
                   )
                 })}
               </div>
-            )
-          })}
+              {/* Multi-day bars overlaid */}
+              {wkBars.map((bar, bi) => {
+                const bl = bar.clippedLeft, br = bar.clippedRight
+                const c = bar.color
+                return (
+                  <button
+                    key={bi}
+                    type="button"
+                    title={bar.label}
+                    onClick={() => onEventClick(bar.ev)}
+                    className="absolute flex items-center truncate text-[11px] font-semibold hover:opacity-80"
+                    style={{
+                      top: bar.row * BAR_H + 2,
+                      left: `calc(${(bar.startCol / numDays) * 100}% + ${bl ? 0 : 2}px)`,
+                      width: `calc(${((bar.endCol - bar.startCol + 1) / numDays) * 100}% - ${bl ? 0 : 2}px - ${br ? 0 : 2}px)`,
+                      height: BAR_H - 4,
+                      background: `color-mix(in srgb, ${c} 22%, transparent)`,
+                      border: `1px solid color-mix(in srgb, ${c} 35%, transparent)`,
+                      borderLeft: bl ? 'none' : undefined,
+                      borderRight: br ? 'none' : undefined,
+                      borderRadius: `${bl ? 0 : 3}px ${br ? 0 : 3}px ${br ? 0 : 3}px ${bl ? 0 : 3}px`,
+                      color: c,
+                      paddingLeft: '0.3rem',
+                      zIndex: 8,
+                    }}
+                  >
+                    {!bl && bar.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
+
+        {/* ── Time grid (scrolls under sticky header) ── */}
+        <div className="flex flex-shrink-0" style={{ height: TOTAL_GRID_H }}>
+          {/* Hour labels */}
+          <div className="relative flex-shrink-0 border-r bg-muted/30" style={{ width: TIME_COL_W }}>
+            {HOURS.map((h) => (
+              <div
+                key={h}
+                className="absolute right-0 flex w-full items-start justify-end pr-2"
+                style={{ top: (h - DAY_START) * HOUR_H - 9, height: HOUR_H }}
+              >
+                {h > 0 && (
+                  <span className="text-[10px] text-muted-foreground">{fmtHour(h)}</span>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Day columns */}
+          <div className="flex flex-1">
+            {days.map((d, i) => {
+              const key = formatInTz(d, 'yyyy-MM-dd', tz)
+              const colEvents = timedByDay.get(key) ?? []
+              const layouts = layoutTimedEvents(colEvents)
+              const nowY = minsToY(nowMins)
+              const showNow = formatInTz(d, 'yyyy-MM-dd', tz) === formatInTz(new Date(), 'yyyy-MM-dd', tz) && nowY >= 0 && nowY <= TOTAL_GRID_H
+
+              return (
+                <div
+                  key={i}
+                  className="relative flex-1 border-r last:border-r-0"
+                  style={{ height: TOTAL_GRID_H }}
+                >
+                  {/* Hour lines */}
+                  {HOURS.map((h) => (
+                    <div
+                      key={h}
+                      className="absolute left-0 right-0 border-t border-border/40"
+                      style={{ top: (h - DAY_START) * HOUR_H }}
+                    />
+                  ))}
+
+                  {/* Current time indicator — red, updates every minute */}
+                  {showNow && (
+                    <div
+                      className="pointer-events-none absolute left-0 right-0 border-t-2 border-red-500"
+                      style={{ top: nowY, zIndex: 10 }}
+                    >
+                      <div className="absolute -left-1 -top-[5px] size-2.5 rounded-full bg-red-500" />
+                    </div>
+                  )}
+
+                  {/* Click-drag layer */}
+                  <TimeGridClickLayer
+                    onCreate={(startMins, endMins) => onTimedCreate(d, startMins, endMins)}
+                  />
+
+                  {/* Timed events */}
+                  {layouts.map(({ ev, col, totalCols }) => {
+                    const evStart = toTzDate(ev.start, tz)
+                    const evEnd = toTzDate(ev.end, tz)
+                    const startMins = evStart.getHours() * 60 + evStart.getMinutes()
+                    const endMins = evEnd.getHours() * 60 + evEnd.getMinutes()
+                    const top = minsToY(startMins)
+                    const height = Math.max(minsToY(endMins) - top, HOUR_H / 2)
+                    const widthPct = 100 / totalCols
+                    const leftPct = col * widthPct
+                    const rec = parseRecurrence(ev.recurrence)
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onEventClick(ev) }}
+                        className="absolute flex flex-col overflow-hidden rounded px-1 py-0.5 text-left text-[11px] text-white hover:opacity-80 transition-opacity"
+                        style={{
+                          top,
+                          height,
+                          left: `calc(${leftPct}% + 1px)`,
+                          width: `calc(${widthPct}% - 2px)`,
+                          backgroundColor: ev.color ?? ev.calendarColor,
+                          zIndex: 5,
+                        }}
+                        title={ev.title}
+                      >
+                        <span className="font-semibold truncate">{ev.title}</span>
+                        <span className="opacity-80 truncate">
+                          {format(evStart, 'h:mm')}–{format(evEnd, 'h:mm a')}
+                          {rec && ' ↺'}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
       </div>
     </div>
   )
@@ -1304,9 +1395,10 @@ function CalendarSubscriber({
 export function CalendarPage() {
   const { user } = useAuth()
   const familyId = (user as any)?.memberships?.[0]?.family?.id ?? ''
+  const tz = useTimezone()
 
   const [view, setView] = useState<ViewMode>('month')
-  const [cursor, setCursor] = useState(new Date())
+  const [cursor, setCursor] = useState<Date>(() => new TZDate(new Date(), tz))
 
   const [{ data, fetching }] = useQuery({
     query: ALL_FAMILY_CALENDARS_QUERY,
@@ -1322,10 +1414,14 @@ export function CalendarPage() {
   const [calendarsMap, { apply, add }] = useCalendarsState(rawCalendars)
   const calendars = useMemo(() => [...calendarsMap.values()], [calendarsMap])
 
+  const familyMembers = useMemo(
+    () => (data?.family?.members ?? []) as BirthdayMember[],
+    [data?.family?.members],
+  )
+
   const calOwnerAliasMap = useMemo(() => {
-    const members = (data?.family?.members ?? []) as Array<{ alias: string | null; user: { id: string } }>
-    return new Map(members.map((m) => [m.user.id, m.alias] as const))
-  }, [data?.family?.members])
+    return new Map(familyMembers.map((m) => [m.user.id, m.alias] as const))
+  }, [familyMembers])
 
   const [hiddenCalendars, setHiddenCalendars] = useState<Set<string>>(() => {
     try {
@@ -1360,6 +1456,7 @@ export function CalendarPage() {
   }
 
   function openEdit(ev: ExpandedEvent) {
+    if (ev.isBirthday) return
     setEditTarget(ev)
     setSelectedDate(undefined)
     setDefaultStartMins(undefined)
@@ -1388,34 +1485,53 @@ export function CalendarPage() {
         viewEnd: endOfWeek(endOfMonth(cursor)),
       }
     }
+    if (view === 'day') {
+      return { viewStart: cursor, viewEnd: cursor }
+    }
     return {
       viewStart: startOfWeek(cursor),
       viewEnd: endOfWeek(cursor),
     }
   }, [view, cursor])
 
-  const expanded = useMemo(
-    () => expandEvents(calendars, viewStart, viewEnd).filter((ev) => !hiddenCalendars.has(ev.calendarId)),
-    [calendars, viewStart, viewEnd, hiddenCalendars],
-  )
+  const expanded = useMemo(() => {
+    const calEvents = expandEvents(calendars, viewStart, viewEnd, tz)
+      .filter((ev) => !hiddenCalendars.has(ev.calendarId))
+    const bdayEvents = generateBirthdayEvents(familyMembers, viewStart, viewEnd)
+    return [...calEvents, ...bdayEvents]
+  }, [calendars, viewStart, viewEnd, hiddenCalendars, tz, familyMembers])
 
   function prev() {
-    setCursor((c) => view === 'month' ? subMonths(c, 1) : subWeeks(c, 1))
+    if (view === 'month') setCursor((c) => subMonths(c, 1))
+    else if (view === 'week') setCursor((c) => subWeeks(c, 1))
+    else setCursor((c) => subDays(c, 1))
   }
   function next() {
-    setCursor((c) => view === 'month' ? addMonths(c, 1) : addWeeks(c, 1))
+    if (view === 'month') setCursor((c) => addMonths(c, 1))
+    else if (view === 'week') setCursor((c) => addWeeks(c, 1))
+    else setCursor((c) => addDays(c, 1))
   }
 
   const weekStart = startOfWeek(cursor)
 
-  const title = view === 'month'
-    ? format(cursor, 'MMMM yyyy')
-    : (() => {
-        const s = weekStart
-        const e = new Date(s); e.setDate(e.getDate() + 6)
-        if (s.getMonth() === e.getMonth()) return `${format(s, 'MMM d')}–${format(e, 'd, yyyy')}`
-        return `${format(s, 'MMM d')} – ${format(e, 'MMM d, yyyy')}`
-      })()
+  // Days array for week / day view
+  const timeDays = useMemo(() => {
+    if (view === 'day') return [cursor]
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(weekStart)
+      d.setDate(d.getDate() + i)
+      return d
+    })
+  }, [view, cursor, weekStart])
+
+  const title = useMemo(() => {
+    if (view === 'month') return formatInTz(cursor, 'MMMM yyyy', tz)
+    if (view === 'day') return formatInTz(cursor, 'EEEE, MMMM d, yyyy', tz)
+    const s = weekStart
+    const e = new Date(s); e.setDate(e.getDate() + 6)
+    if (s.getMonth() === e.getMonth()) return `${format(s, 'MMM d')}–${format(e, 'd, yyyy')}`
+    return `${format(s, 'MMM d')} – ${format(e, 'MMM d, yyyy')}`
+  }, [view, cursor, weekStart, tz])
 
   return (
     <div className="flex h-full flex-col gap-3">
@@ -1428,7 +1544,7 @@ export function CalendarPage() {
         <div className="flex items-center gap-2">
           {/* View toggle */}
           <div className="flex overflow-hidden rounded-md border text-sm">
-            {(['month', 'week'] as const).map((v) => (
+            {(['month', 'week', 'day'] as const).map((v) => (
               <button
                 key={v}
                 type="button"
@@ -1452,7 +1568,7 @@ export function CalendarPage() {
           <Button type="button" variant="ghost" size="icon-sm" onClick={next} aria-label="Next">
             <ChevronRightIcon className="size-4" />
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => setCursor(new Date())}>
+          <Button type="button" variant="outline" size="sm" onClick={() => setCursor(new TZDate(new Date(), tz))}>
             Today
           </Button>
         </div>
@@ -1507,6 +1623,7 @@ export function CalendarPage() {
               <EventDialog
                 calendars={calendars}
                 calOwnerAliasMap={calOwnerAliasMap}
+                tz={tz}
                 editEvent={editTarget}
                 defaultDate={selectedDate}
                 defaultStartMins={defaultStartMins}
@@ -1535,14 +1652,22 @@ export function CalendarPage() {
         <MonthGrid
           month={cursor}
           expanded={expanded}
-          onDayClick={(date) => openCreate(date)}
+          tz={tz}
+          onDayClick={(date) => {
+            setCursor(date)
+            setView('day')
+          }}
           onEventClick={openEdit}
         />
       ) : (
-        <WeekGrid
-          weekStart={weekStart}
+        <TimeGrid
+          days={timeDays}
           expanded={expanded}
-          onDayClick={(date) => openCreate(date)}
+          tz={tz}
+          onDayClick={(date) => {
+            if (view === 'week') { setCursor(date); setView('day') }
+            else openCreate(date)
+          }}
           onEventClick={openEdit}
           onTimedCreate={(date, startMins, endMins) => openCreate(date, startMins, endMins)}
         />

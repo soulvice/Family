@@ -7,6 +7,8 @@ import { makeServer as makeGqlWsServer } from 'graphql-ws'
 import { schema } from './graphql/schema.js'
 import { createContext, createWsContext } from './context.js'
 import { registerDavRoutes } from './dav/index.js'
+import { registerAssetRoutes } from './asset.js'
+import { registerImmichRoutes } from './immich.js'
 import { db } from '@family/db'
 import { reconfigureS3 } from './s3/index.js'
 
@@ -129,6 +131,8 @@ app.get('/', (_, reply) => reply.redirect('/graphql'))
 app.get('/health', async () => ({ ok: true }))
 
 await registerDavRoutes(app)
+await registerAssetRoutes(app)
+await registerImmichRoutes(app)
 
 try {
   await app.listen({ port: PORT, host: '0.0.0.0' })

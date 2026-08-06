@@ -1,9 +1,14 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useCallback, memo } from 'react'
 import { useQuery, useMutation } from 'urql'
-import { format, parseISO, formatDistanceToNow } from 'date-fns'
+import { format, parseISO } from 'date-fns'
+import {
+  DndContext, DragOverlay, PointerSensor, useSensor, useSensors,
+  useDroppable, useDraggable,
+} from '@dnd-kit/core'
+import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
 import {
   PlusIcon, CheckIcon, ClockIcon, XIcon, StarIcon,
-  PencilIcon, Trash2Icon, UserPlusIcon, ChevronDownIcon,
+  PencilIcon, Trash2Icon, Crown, Eraser, Undo2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -15,31 +20,22 @@ import { Dialog, DialogClose, DialogPopup, DialogTitle, DialogDescription } from
 import { Field, FieldLabel, FieldError } from '@/components/ui/field'
 import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Tabs, TabsList, TabsTab, TabsPanel } from '@/components/ui/tabs'
-import {
-  Select, SelectTrigger, SelectValue, SelectPopup, SelectItem,
-} from '@/components/ui/select'
-import { DateTimePicker } from '@/components/ui/date-picker'
+import { Switch } from '@/components/ui/switch'
 import {
   FAMILY_CHORES_QUERY, CREATE_CHORE_MUTATION, UPDATE_CHORE_MUTATION, DELETE_CHORE_MUTATION,
-  ASSIGN_CHORE_MUTATION, COMPLETE_CHORE_MUTATION, APPROVE_CHORE_MUTATION, REJECT_CHORE_MUTATION,
+  ASSIGN_CHORE_MUTATION, REASSIGN_CHORE_MUTATION, UNASSIGN_CHORE_MUTATION,
+  COMPLETE_CHORE_MUTATION, APPROVE_CHORE_MUTATION, REJECT_CHORE_MUTATION,
+  CLEAR_COMPLETED_ASSIGNMENTS_MUTATION, REVOKE_CHORE_APPROVAL_MUTATION,
   type GqlChoreDetail, type GqlChoreAssignmentDetail, type GqlFamilyForChores,
 } from '@/lib/gql'
 import { useAuth } from '@/contexts/auth-context'
 import { cn } from '@/lib/utils'
 
-// ─── Color palette cycling for kid chore cards ───────────────────────────────
+// ─── Types ────────────────────────────────────────────────────────────────────
 
-const PALETTES = [
-  { header: '#8b5cf6', bg: 'bg-violet-50 dark:bg-violet-950/30' },
-  { header: '#ec4899', bg: 'bg-pink-50 dark:bg-pink-950/30' },
-  { header: '#f97316', bg: 'bg-orange-50 dark:bg-orange-950/30' },
-  { header: '#14b8a6', bg: 'bg-teal-50 dark:bg-teal-950/30' },
-  { header: '#3b82f6', bg: 'bg-blue-50 dark:bg-blue-950/30' },
-  { header: '#22c55e', bg: 'bg-green-50 dark:bg-green-950/30' },
-]
+type Member = GqlFamilyForChores['members'][number]
 
-// ─── Create / Edit chore dialog ───────────────────────────────────────────────
+// ─── Chore form dialog ────────────────────────────────────────────────────────
 
 function ChoreFormDialog({
   familyId,
@@ -55,6 +51,8 @@ function ChoreFormDialog({
   onSaved: () => void
 }) {
   const isEdit = Boolean(chore)
+  const [isCore, setIsCore] = useState(chore?.isCore ?? false)
+  const [isMulti, setIsMulti] = useState(chore?.isMulti ?? false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [, createChore] = useMutation(CREATE_CHORE_MUTATION)
@@ -73,11 +71,11 @@ function ChoreFormDialog({
     setSaving(true)
     try {
       if (isEdit && chore) {
-        const res = await updateChore({ id: chore.id, title, description, pointValue })
+        const res = await updateChore({ id: chore.id, title, description, pointValue, isCore, isMulti })
         if (res.error) throw new Error(res.error.graphQLErrors[0]?.message ?? 'Update failed')
         toastManager.add({ title: 'Chore updated' })
       } else {
-        const res = await createChore({ familyId, title, description, pointValue })
+        const res = await createChore({ familyId, title, description, pointValue, isCore, isMulti })
         if (res.error) throw new Error(res.error.graphQLErrors[0]?.message ?? 'Create failed')
         toastManager.add({ title: 'Chore created' })
       }
@@ -114,8 +112,28 @@ function ChoreFormDialog({
           <Field>
             <FieldLabel>Points</FieldLabel>
             <Input name="pointValue" type="number" min={1} max={1000} defaultValue={chore?.pointValue ?? 10} />
-            {error && <FieldError>{error}</FieldError>}
           </Field>
+          <div className="flex items-center justify-between rounded-lg border px-3 py-2.5">
+            <div className="flex items-center gap-2">
+              <Crown className="size-4 text-amber-500" />
+              <div>
+                <p className="text-sm font-medium">Core chore</p>
+                <p className="text-xs text-muted-foreground">Pinned, recurring chore</p>
+              </div>
+            </div>
+            <Switch checked={isCore} onCheckedChange={setIsCore} />
+          </div>
+          <div className="flex items-center justify-between rounded-lg border px-3 py-2.5">
+            <div className="flex items-center gap-2">
+              <StarIcon className="size-4 text-indigo-500" />
+              <div>
+                <p className="text-sm font-medium">Multi-assign</p>
+                <p className="text-xs text-muted-foreground">Assign to multiple members at once</p>
+              </div>
+            </div>
+            <Switch checked={isMulti} onCheckedChange={setIsMulti} />
+          </div>
+          {error && <FieldError>{error}</FieldError>}
         </div>
         <div className="flex justify-end gap-2 border-t px-6 py-4">
           <DialogClose render={<Button type="button" variant="outline">Cancel</Button>} />
@@ -126,450 +144,304 @@ function ChoreFormDialog({
   )
 }
 
-// ─── Assign chore dialog ──────────────────────────────────────────────────────
+// ─── Droppable zone — isolated so parent component doesn't subscribe to DnD ──
 
-type Member = GqlFamilyForChores['members'][number]
-
-function AssignChoreDialog({
-  chore,
-  members,
-  open,
-  onClose,
-  onAssigned,
+function DroppableZone({
+  id,
+  children,
+  className,
 }: {
-  chore: GqlChoreDetail
-  members: Member[]
-  open: boolean
-  onClose: () => void
-  onAssigned: () => void
+  id: string
+  children: React.ReactNode
+  className?: string
 }) {
-  const [assigneeId, setAssigneeId] = useState<string>('')
-  const [dueAt, setDueAt] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [, assignChore] = useMutation(ASSIGN_CHORE_MUTATION)
-
-  const activeAssigneeIds = new Set(
-    chore.assignments
-      .filter((a) => a.status === 'PENDING' || a.status === 'COMPLETED')
-      .map((a) => a.assignee.id),
-  )
-  const availableMembers = members.filter((m) => !activeAssigneeIds.has(m.user.id))
-  const memberName = (m: Member) => m.alias ?? m.user.displayName
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setError(null)
-    if (!assigneeId) { setError('Please select a family member'); return }
-
-    setSaving(true)
-    try {
-      const res = await assignChore({
-        choreId: chore.id,
-        assigneeId,
-        dueAt: dueAt ? new Date(dueAt).toISOString() : null,
-      })
-      if (res.error) throw new Error(res.error.graphQLErrors[0]?.message ?? 'Assign failed')
-      toastManager.add({ title: 'Chore assigned' })
-      onAssigned()
-      onClose()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  if (!open) return null
-
+  const { setNodeRef, isOver } = useDroppable({ id })
   return (
-    <DialogPopup className="w-full max-w-sm">
-      <Form className="contents" onSubmit={handleSubmit}>
-        <div className="flex items-start justify-between gap-4 p-6 pb-2">
-          <div>
-            <DialogTitle>Assign "{chore.title}"</DialogTitle>
-            <DialogDescription className="sr-only">Choose who gets this chore</DialogDescription>
-          </div>
-          <DialogClose render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Close" />} />
-        </div>
-        <div className="flex flex-col gap-3 px-6 py-4">
-          <Field>
-            <FieldLabel>Assign to</FieldLabel>
-            {availableMembers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Everyone already has this chore assigned.</p>
-            ) : (
-              <Select
-                value={assigneeId}
-                onValueChange={(v) => setAssigneeId(v ?? '')}
-                items={availableMembers.map((m) => ({ label: memberName(m), value: m.user.id }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a family member" />
-                </SelectTrigger>
-                <SelectPopup>
-                  {availableMembers.map((m) => (
-                    <SelectItem key={m.user.id} value={m.user.id}>
-                      {memberName(m)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            )}
-          </Field>
-          <Field>
-            <FieldLabel>Due date (optional)</FieldLabel>
-            <DateTimePicker value={dueAt} onChange={setDueAt} placeholder="No due date" clearable />
-            {error && <FieldError>{error}</FieldError>}
-          </Field>
-        </div>
-        <div className="flex justify-end gap-2 border-t px-6 py-4">
-          <DialogClose render={<Button type="button" variant="outline">Cancel</Button>} />
-          <Button type="submit" loading={saving}>Assign</Button>
-        </div>
-      </Form>
-    </DialogPopup>
+    <div
+      ref={setNodeRef}
+      className={cn(
+        'flex flex-col gap-2 rounded-xl border-2 border-dashed p-2 min-h-[120px] flex-1 transition-colors',
+        isOver ? 'border-primary/50 bg-primary/5' : 'border-border/50 bg-muted/30',
+        className,
+      )}
+    >
+      {children}
+    </div>
   )
 }
 
-// ─── Kid's chore card ─────────────────────────────────────────────────────────
+// ─── Card content (pure, no DnD) ──────────────────────────────────────────────
 
-function ChoreCard({
-  assignment,
+const CardContent = memo(function CardContent({
   chore,
-  paletteIndex,
+  assignment,
+  isOwn,
+  isPrivileged,
   onComplete,
+  onApprove,
+  onReject,
+  onRevoke,
 }: {
-  assignment: GqlChoreAssignmentDetail
   chore: GqlChoreDetail
-  paletteIndex: number
-  onComplete: (id: string) => Promise<void>
+  assignment?: GqlChoreAssignmentDetail
+  isOwn: boolean
+  isPrivileged: boolean
+  onComplete?: (id: string) => Promise<void>
+  onApprove?: (id: string) => Promise<void>
+  onReject?: (id: string) => Promise<void>
+  onRevoke?: (id: string) => Promise<void>
 }) {
-  const [busy, setBusy] = useState(false)
-  const palette = PALETTES[paletteIndex % PALETTES.length]
+  const [busy, setBusy] = useState<'done' | 'approve' | 'reject' | 'revoke' | null>(null)
 
-  async function handleDone() {
-    setBusy(true)
-    try {
-      await onComplete(assignment.id)
-    } finally {
-      setBusy(false)
-    }
+  const status = assignment?.status
+  const isPending = status === 'PENDING'
+  const isWaiting = status === 'COMPLETED'
+  const isApproved = status === 'APPROVED'
+  const isRejected = status === 'REJECTED'
+
+  const headerColor = isApproved ? '#22c55e'
+    : isWaiting ? '#94a3b8'
+    : isRejected ? '#ef4444'
+    : chore.isCore ? '#f59e0b'
+    : '#6366f1'
+
+  async function doComplete() {
+    if (!assignment || !onComplete) return
+    setBusy('done')
+    try { await onComplete(assignment.id) } finally { setBusy(null) }
   }
-
-  const isPending = assignment.status === 'PENDING'
-  const isWaiting = assignment.status === 'COMPLETED'
-  const isApproved = assignment.status === 'APPROVED'
-  const isRejected = assignment.status === 'REJECTED'
+  async function doApprove() {
+    if (!assignment || !onApprove) return
+    setBusy('approve')
+    try { await onApprove(assignment.id) } finally { setBusy(null) }
+  }
+  async function doReject() {
+    if (!assignment || !onReject) return
+    setBusy('reject')
+    try { await onReject(assignment.id) } finally { setBusy(null) }
+  }
+  async function doRevoke() {
+    if (!assignment || !onRevoke) return
+    setBusy('revoke')
+    try { await onRevoke(assignment.id) } finally { setBusy(null) }
+  }
 
   return (
     <div
       className={cn(
-        'flex flex-col overflow-hidden rounded-2xl border transition-all duration-300',
-        isPending && 'shadow-md hover:shadow-lg',
-        isWaiting && 'opacity-75',
+        'rounded-xl border overflow-hidden',
         isApproved && 'border-green-300 dark:border-green-700',
         isRejected && 'border-destructive/40',
       )}
     >
-      {/* Colored header strip */}
-      <div
-        className="px-4 py-3 flex items-center justify-between"
-        style={{ backgroundColor: isApproved ? '#22c55e' : isRejected ? '#ef4444' : isWaiting ? '#94a3b8' : palette.header }}
-      >
-        <span className="font-semibold text-white text-base truncate">{chore.title}</span>
-        <span className="flex items-center gap-1 shrink-0 ml-2 rounded-full bg-white/20 px-2 py-0.5 text-sm font-bold text-white">
-          <StarIcon className="size-3.5 fill-white" />
+      <div className="flex items-center justify-between gap-2 px-3 py-2" style={{ backgroundColor: headerColor }}>
+        <div className="flex items-center gap-1.5 min-w-0">
+          {chore.isCore && !assignment && <Crown className="size-3 text-white/80 shrink-0" />}
+          {chore.isMulti && !assignment && <StarIcon className="size-3 text-white/60 shrink-0 fill-white/60" />}
+          <span className="text-sm font-semibold text-white truncate">{chore.title}</span>
+        </div>
+        <span className="shrink-0 flex items-center gap-0.5 rounded-full bg-white/20 px-1.5 py-0.5 text-xs font-bold text-white">
+          <StarIcon className="size-2.5 fill-white" />
           {chore.pointValue}
         </span>
       </div>
 
-      {/* Card body */}
-      <div className={cn('flex flex-col gap-3 p-4', palette.bg)}>
+      <div className="px-3 py-2 flex flex-col gap-2 bg-card">
         {chore.description && (
-          <p className="text-sm text-muted-foreground">{chore.description}</p>
+          <p className="text-xs text-muted-foreground line-clamp-2">{chore.description}</p>
         )}
 
-        {assignment.dueAt && isPending && (
+        {assignment?.dueAt && isPending && (
           <p className="text-xs text-muted-foreground flex items-center gap-1">
             <ClockIcon className="size-3" />
             Due {format(parseISO(assignment.dueAt), 'MMM d')}
           </p>
         )}
 
-        {/* Status area */}
         {isWaiting && (
-          <div className="flex items-center gap-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2">
-            <ClockIcon className="size-4 text-amber-500 shrink-0 animate-pulse" />
-            <span className="text-sm text-amber-700 dark:text-amber-300 font-medium">Waiting for approval...</span>
+          <div className="flex items-center gap-1.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-2 py-1.5">
+            <ClockIcon className="size-3 text-amber-500 shrink-0 animate-pulse" />
+            <span className="text-xs text-amber-700 dark:text-amber-300 font-medium">Waiting for approval</span>
           </div>
         )}
 
         {isApproved && (
-          <div className="flex items-center gap-2 rounded-lg bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-700 px-3 py-2">
-            <CheckIcon className="size-4 text-green-600 shrink-0" />
-            <span className="text-sm text-green-700 dark:text-green-300 font-medium">
-              Approved! +{assignment.pointsAwarded} pts earned
-            </span>
+          <div className="flex items-center gap-1.5 rounded-md bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-700 px-2 py-1.5">
+            <CheckIcon className="size-3 text-green-600 shrink-0" />
+            <span className="text-xs text-green-700 dark:text-green-300 font-medium flex-1">+{assignment?.pointsAwarded} pts earned</span>
+            {isPrivileged && onRevoke && (
+              <Button
+                type="button" size="icon-sm" variant="ghost"
+                className="size-4 text-muted-foreground hover:text-destructive shrink-0"
+                onClick={doRevoke} loading={busy === 'revoke'}
+                aria-label="Revoke approval"
+              >
+                <Undo2 className="size-3" />
+              </Button>
+            )}
           </div>
         )}
 
         {isRejected && (
-          <div className="flex items-center gap-2 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-700 px-3 py-2">
-            <XIcon className="size-4 text-destructive shrink-0" />
-            <span className="text-sm text-destructive font-medium">Not quite — give it another try!</span>
+          <div className="flex items-center gap-1.5 rounded-md bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-700 px-2 py-1.5">
+            <XIcon className="size-3 text-destructive shrink-0" />
+            <span className="text-xs text-destructive font-medium">Give it another try!</span>
           </div>
         )}
 
-        {/* Action button */}
-        {(isPending || isRejected) && (
+        {isOwn && (isPending || isRejected) && onComplete && (
           <Button
             type="button"
-            className="w-full mt-1 text-base font-bold py-5"
-            onClick={handleDone}
-            loading={busy}
-            style={{ backgroundColor: palette.header, borderColor: palette.header }}
+            size="sm"
+            className="w-full text-xs font-bold"
+            style={{ backgroundColor: headerColor, borderColor: headerColor }}
+            onClick={doComplete}
+            loading={busy === 'done'}
           >
-            <CheckIcon className="size-5" />
+            <CheckIcon className="size-3.5" />
             {isRejected ? 'Try again!' : "I'm done!"}
           </Button>
         )}
+
+        {isPrivileged && isWaiting && onApprove && onReject && (
+          <div className="flex gap-1.5">
+            <Button
+              type="button" size="sm" variant="outline"
+              className="flex-1 text-xs text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/30 border-green-200 dark:border-green-800"
+              onClick={doApprove} loading={busy === 'approve'}
+            >
+              <CheckIcon className="size-3" /> Approve
+            </Button>
+            <Button
+              type="button" size="sm" variant="outline"
+              className="flex-1 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
+              onClick={doReject} loading={busy === 'reject'}
+            >
+              <XIcon className="size-3" /> Reject
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   )
-}
+})
 
-// ─── Child's view ─────────────────────────────────────────────────────────────
+// ─── Draggable chore card (pool) ──────────────────────────────────────────────
 
-function ChildView({
-  family,
-  currentUserId,
-  refetch,
-}: {
-  family: GqlFamilyForChores
-  currentUserId: string
-  refetch: (opts?: object) => void
-}) {
-  const [, completeChore] = useMutation(COMPLETE_CHORE_MUTATION)
-
-  const myMember = family.members.find((m) => m.user.id === currentUserId)
-  const myPoints = myMember?.points ?? 0
-  const memberName = (m: typeof family.members[number]) => m.alias ?? m.user.displayName
-
-  // Collect all my assignments with their chore info
-  const myAssignments: Array<{ assignment: GqlChoreAssignmentDetail; chore: GqlChoreDetail; idx: number }> = []
-  let colorIdx = 0
-  for (const chore of family.chores) {
-    for (const a of chore.assignments) {
-      if (a.assignee.id === currentUserId) {
-        myAssignments.push({ assignment: a, chore, idx: colorIdx++ })
-      }
-    }
-  }
-
-  // Sort: PENDING/REJECTED first, then COMPLETED (waiting), then APPROVED
-  const sortOrder = { PENDING: 0, REJECTED: 1, COMPLETED: 2, APPROVED: 3 }
-  myAssignments.sort((a, b) => sortOrder[a.assignment.status] - sortOrder[b.assignment.status])
-
-  const pending = myAssignments.filter((x) => x.assignment.status === 'PENDING' || x.assignment.status === 'REJECTED')
-  const waiting = myAssignments.filter((x) => x.assignment.status === 'COMPLETED')
-  const approved = myAssignments.filter((x) => x.assignment.status === 'APPROVED')
-
-  async function handleComplete(assignmentId: string) {
-    const res = await completeChore({ assignmentId })
-    if (res.error) {
-      toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Something went wrong' })
-      return
-    }
-    toastManager.add({ title: 'Great job! Waiting for approval ⭐' })
-    refetch({ requestPolicy: 'network-only' })
-  }
-
-  const firstName = (myMember ? memberName(myMember) : null)?.split(' ')[0] ?? 'there'
-
-  return (
-    <div className="flex flex-col gap-6">
-      {/* Points banner */}
-      <div className="flex items-center justify-between rounded-2xl bg-gradient-to-r from-violet-500 to-pink-500 px-5 py-4 text-white">
-        <div>
-          <p className="text-sm font-medium opacity-80">Your points</p>
-          <p className="text-3xl font-bold">{myPoints}</p>
-        </div>
-        <StarIcon className="size-12 opacity-20 fill-white" />
-      </div>
-
-      {myAssignments.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <span className="text-5xl">🎉</span>
-          <p className="text-lg font-semibold">All done, {firstName}!</p>
-          <p className="text-sm text-muted-foreground">No chores assigned to you right now.</p>
-        </div>
-      ) : (
-        <>
-          {pending.length > 0 && (
-            <section>
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Your chores ({pending.length})
-              </h2>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {pending.map(({ assignment, chore, idx }) => (
-                  <ChoreCard
-                    key={assignment.id}
-                    assignment={assignment}
-                    chore={chore}
-                    paletteIndex={idx}
-                    onComplete={handleComplete}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {waiting.length > 0 && (
-            <section>
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Waiting for approval ({waiting.length})
-              </h2>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {waiting.map(({ assignment, chore, idx }) => (
-                  <ChoreCard
-                    key={assignment.id}
-                    assignment={assignment}
-                    chore={chore}
-                    paletteIndex={idx}
-                    onComplete={handleComplete}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {approved.length > 0 && (
-            <section>
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Completed ({approved.length})
-              </h2>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {approved.slice(0, 6).map(({ assignment, chore, idx }) => (
-                  <ChoreCard
-                    key={assignment.id}
-                    assignment={assignment}
-                    chore={chore}
-                    paletteIndex={idx}
-                    onComplete={handleComplete}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
-// ─── Approval card (parent) ───────────────────────────────────────────────────
-
-function ApprovalCard({
-  assignment,
+function DraggableChoreCard({
   chore,
-  aliasMap,
+  canDrag,
+  onComplete,
   onApprove,
   onReject,
 }: {
-  assignment: GqlChoreAssignmentDetail
   chore: GqlChoreDetail
-  aliasMap: Map<string, string>
-  onApprove: (id: string) => Promise<void>
-  onReject: (id: string) => Promise<void>
+  canDrag: boolean
+  onComplete?: (id: string) => Promise<void>
+  onApprove?: (id: string) => Promise<void>
+  onReject?: (id: string) => Promise<void>
 }) {
-  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)
-  const assigneeName = aliasMap.get(assignment.assignee.id) ?? assignment.assignee.displayName
-  const initials = assigneeName.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
-
-  async function handleApprove() {
-    setBusy('approve')
-    await onApprove(assignment.id)
-    setBusy(null)
-  }
-
-  async function handleReject() {
-    setBusy('reject')
-    await onReject(assignment.id)
-    setBusy(null)
-  }
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `chore-${chore.id}`,
+    data: { type: 'chore', choreId: chore.id },
+    disabled: !canDrag,
+  })
 
   return (
-    <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3">
-      <Avatar className="size-9 shrink-0">
-        {assignment.assignee.avatarUrl && (
-          <AvatarImage src={assignment.assignee.avatarUrl} alt={assignment.assignee.displayName} />
-        )}
-        <AvatarFallback
-          className="text-xs text-white font-bold"
-          style={{ backgroundColor: assignment.assignee.accentColor }}
-        >
-          {initials}
-        </AvatarFallback>
-      </Avatar>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{chore.title}</p>
-        <p className="text-xs text-muted-foreground">
-          {assigneeName}
-          {assignment.completedAt && ` · ${formatDistanceToNow(parseISO(assignment.completedAt), { addSuffix: true })}`}
-        </p>
-      </div>
-      <div className="flex items-center gap-1 shrink-0">
-        <Badge variant="secondary" className="shrink-0 text-xs">+{chore.pointValue} pts</Badge>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          className="text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/30"
-          onClick={handleApprove}
-          loading={busy === 'approve'}
-          aria-label="Approve"
-        >
-          <CheckIcon className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          className="text-destructive hover:text-destructive hover:bg-destructive/10"
-          onClick={handleReject}
-          loading={busy === 'reject'}
-          aria-label="Reject"
-        >
-          <XIcon className="size-4" />
-        </Button>
-      </div>
+    <div
+      ref={setNodeRef}
+      {...(canDrag ? { ...listeners, ...attributes } : {})}
+      className={cn(
+        'touch-none',
+        canDrag && 'cursor-grab active:cursor-grabbing',
+        isDragging && 'opacity-40',
+      )}
+    >
+      <CardContent
+        chore={chore}
+        isOwn={false}
+        isPrivileged={false}
+        onComplete={onComplete}
+        onApprove={onApprove}
+        onReject={onReject}
+      />
     </div>
   )
 }
 
-// ─── Parent's chore list item ─────────────────────────────────────────────────
+// ─── Draggable assignment card ────────────────────────────────────────────────
 
-function ChoreListItem({
+function DraggableAssignmentCard({
   chore,
-  members,
-  aliasMap,
-  onAssign,
+  assignment,
+  currentUserId,
+  isPrivileged,
+  canDrag,
+  onComplete,
+  onApprove,
+  onReject,
+  onRevoke,
+}: {
+  chore: GqlChoreDetail
+  assignment: GqlChoreAssignmentDetail
+  currentUserId: string
+  isPrivileged: boolean
+  canDrag: boolean
+  onComplete: (id: string) => Promise<void>
+  onApprove: (id: string) => Promise<void>
+  onReject: (id: string) => Promise<void>
+  onRevoke: (id: string) => Promise<void>
+}) {
+  const isDraggable = canDrag && assignment.status === 'PENDING'
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `assignment-${assignment.id}`,
+    data: { type: 'assignment', assignmentId: assignment.id, choreId: chore.id, assigneeId: assignment.assignee.id },
+    disabled: !isDraggable,
+  })
+
+  return (
+    <div
+      ref={setNodeRef}
+      {...(isDraggable ? { ...listeners, ...attributes } : {})}
+      className={cn(
+        'touch-none',
+        isDraggable && 'cursor-grab active:cursor-grabbing',
+        isDragging && 'opacity-40',
+      )}
+    >
+      <CardContent
+        chore={chore}
+        assignment={assignment}
+        isOwn={assignment.assignee.id === currentUserId}
+        isPrivileged={isPrivileged}
+        onComplete={onComplete}
+        onApprove={onApprove}
+        onReject={onReject}
+        onRevoke={onRevoke}
+      />
+    </div>
+  )
+}
+
+// ─── Pool column ──────────────────────────────────────────────────────────────
+
+const PoolColumn = memo(function PoolColumn({
+  chores,
+  isPrivileged,
   onEdit,
   onDelete,
 }: {
-  chore: GqlChoreDetail
-  members: Member[]
-  aliasMap: Map<string, string>
-  onAssign: (c: GqlChoreDetail) => void
+  chores: GqlChoreDetail[]
+  isPrivileged: boolean
   onEdit: (c: GqlChoreDetail) => void
   onDelete: (c: GqlChoreDetail) => void
 }) {
-  const pendingAssignees = chore.assignments.filter((a) => a.status === 'PENDING' || a.status === 'COMPLETED')
-  const [deleting, setDeleting] = useState(false)
   const [, deleteChore] = useMutation(DELETE_CHORE_MUTATION)
 
-  async function handleDelete() {
-    setDeleting(true)
+  const coreChores = chores.filter((c) => c.isCore)
+  const customChores = chores.filter((c) => !c.isCore)
+
+  async function handleDelete(chore: GqlChoreDetail) {
     const res = await deleteChore({ id: chore.id })
     if (res.error) {
       toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Delete failed' })
@@ -577,120 +449,268 @@ function ChoreListItem({
       toastManager.add({ title: 'Chore deleted' })
       onDelete(chore)
     }
-    setDeleting(false)
   }
 
   return (
-    <div className="rounded-xl border bg-card px-4 py-3 flex flex-col gap-2">
-      <div className="flex items-start gap-3">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <p className="text-sm font-medium truncate">{chore.title}</p>
-            <Badge variant="secondary" className="shrink-0 text-xs">
-              <StarIcon className="size-2.5 mr-0.5 fill-current" />
-              {chore.pointValue}
-            </Badge>
-          </div>
-          {chore.description && (
-            <p className="mt-0.5 text-xs text-muted-foreground truncate">{chore.description}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            onClick={() => onEdit(chore)}
-            aria-label="Edit"
-            className="text-muted-foreground"
-          >
-            <PencilIcon className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            onClick={handleDelete}
-            loading={deleting}
-            aria-label="Delete"
-            className="text-muted-foreground hover:text-destructive"
-          >
-            <Trash2Icon className="size-3.5" />
-          </Button>
-        </div>
+    <div className="flex flex-col gap-2 min-w-0">
+      <div className="flex items-center gap-2 px-1">
+        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex-1">Pool</span>
+        <Badge variant="secondary" className="text-[10px]">{chores.length}</Badge>
       </div>
 
-      <div className="flex items-center gap-2">
-        {pendingAssignees.length > 0 ? (
-          <div className="flex items-center gap-1 flex-1">
-            {pendingAssignees.slice(0, 5).map((a) => {
-              const name = aliasMap.get(a.assignee.id) ?? a.assignee.displayName
-              const initials = name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
-              return (
-                <Avatar key={a.id} className="size-6 ring-2 ring-background">
-                  {a.assignee.avatarUrl && <AvatarImage src={a.assignee.avatarUrl} />}
-                  <AvatarFallback
-                    className="text-[10px] text-white font-bold"
-                    style={{ backgroundColor: a.assignee.accentColor }}
-                  >
-                    {initials}
-                  </AvatarFallback>
-                </Avatar>
-              )
-            })}
-            {pendingAssignees.length > 5 && (
-              <span className="text-xs text-muted-foreground ml-1">+{pendingAssignees.length - 5} more</span>
-            )}
+      <DroppableZone id="pool">
+        {chores.length === 0 && (
+          <div className="flex items-center justify-center h-16 text-xs text-muted-foreground">
+            All chores assigned
           </div>
-        ) : (
-          <span className="flex-1 text-xs text-muted-foreground italic">Not assigned</span>
         )}
 
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => onAssign(chore)}
-          className="shrink-0"
-        >
-          <UserPlusIcon className="size-3.5" />
-          Assign
-        </Button>
-      </div>
+        {coreChores.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400 px-1">
+              Core
+            </span>
+            {coreChores.map((chore) => (
+              <div key={chore.id} className="group relative">
+                <DraggableChoreCard chore={chore} canDrag={isPrivileged} />
+                {isPrivileged && (
+                  <div className="absolute top-1.5 right-1.5 hidden group-hover:flex items-center gap-0.5 bg-background/90 rounded-md border p-0.5">
+                    <Button
+                      type="button" size="icon-sm" variant="ghost"
+                      onClick={() => onEdit(chore)}
+                      className="size-5 text-muted-foreground"
+                      aria-label="Edit"
+                    >
+                      <PencilIcon className="size-2.5" />
+                    </Button>
+                    <Button
+                      type="button" size="icon-sm" variant="ghost"
+                      onClick={() => handleDelete(chore)}
+                      className="size-5 text-muted-foreground hover:text-destructive"
+                      aria-label="Delete"
+                    >
+                      <Trash2Icon className="size-2.5" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {customChores.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            {coreChores.length > 0 && (
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1">
+                Custom
+              </span>
+            )}
+            {customChores.map((chore) => (
+              <div key={chore.id} className="group relative">
+                <DraggableChoreCard chore={chore} canDrag={isPrivileged} />
+                {isPrivileged && (
+                  <div className="absolute top-1.5 right-1.5 hidden group-hover:flex items-center gap-0.5 bg-background/90 rounded-md border p-0.5">
+                    <Button
+                      type="button" size="icon-sm" variant="ghost"
+                      onClick={() => onEdit(chore)}
+                      className="size-5 text-muted-foreground"
+                      aria-label="Edit"
+                    >
+                      <PencilIcon className="size-2.5" />
+                    </Button>
+                    <Button
+                      type="button" size="icon-sm" variant="ghost"
+                      onClick={() => handleDelete(chore)}
+                      className="size-5 text-muted-foreground hover:text-destructive"
+                      aria-label="Delete"
+                    >
+                      <Trash2Icon className="size-2.5" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </DroppableZone>
     </div>
   )
-}
+})
 
-// ─── Parent's view ────────────────────────────────────────────────────────────
+// ─── Member column ────────────────────────────────────────────────────────────
 
-function ParentView({
-  family,
-  refetch,
+const MemberColumn = memo(function MemberColumn({
+  member,
+  chores,
+  currentUserId,
+  isPrivileged,
+  onComplete,
+  onApprove,
+  onReject,
+  onRevoke,
 }: {
-  family: GqlFamilyForChores
-  refetch: (opts?: object) => void
+  member: Member
+  chores: GqlChoreDetail[]
+  currentUserId: string
+  isPrivileged: boolean
+  onComplete: (id: string) => Promise<void>
+  onApprove: (id: string) => Promise<void>
+  onReject: (id: string) => Promise<void>
+  onRevoke: (id: string) => Promise<void>
 }) {
-  const aliasMap = useMemo(
-    () => new Map(family.members.map((m) => [m.user.id, m.alias ?? m.user.displayName] as const)),
-    [family.members],
-  )
-  const [, approveChore] = useMutation(APPROVE_CHORE_MUTATION)
-  const [, rejectChore] = useMutation(REJECT_CHORE_MUTATION)
-  const [choreDialogOpen, setChoreDialogOpen] = useState(false)
-  const [editTarget, setEditTarget] = useState<GqlChoreDetail | undefined>()
-  const [assignTarget, setAssignTarget] = useState<GqlChoreDetail | null>(null)
+  const name = member.alias ?? member.user.displayName
+  const initials = name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+  const isMe = member.user.id === currentUserId
 
-  // All assignments needing approval
-  const pendingApproval: Array<{ assignment: GqlChoreAssignmentDetail; chore: GqlChoreDetail }> = []
-  for (const chore of family.chores) {
-    for (const a of chore.assignments) {
-      if (a.status === 'COMPLETED') {
-        pendingApproval.push({ assignment: a, chore })
+  const myAssignments = useMemo(() => {
+    const active: Array<{ chore: GqlChoreDetail; assignment: GqlChoreAssignmentDetail }> = []
+    for (const chore of chores) {
+      for (const a of chore.assignments) {
+        if (a.assignee.id === member.user.id && (a.status === 'PENDING' || a.status === 'COMPLETED' || a.status === 'REJECTED')) {
+          active.push({ chore, assignment: a })
+        }
       }
     }
-  }
+    const sortOrder = { PENDING: 0, REJECTED: 1, COMPLETED: 2, APPROVED: 3 }
+    active.sort((a, b) => sortOrder[a.assignment.status] - sortOrder[b.assignment.status])
+    return active
+  }, [chores, member.user.id])
 
-  async function handleApprove(assignmentId: string) {
+  const recentApproved = useMemo(() => {
+    const approved: Array<{ chore: GqlChoreDetail; assignment: GqlChoreAssignmentDetail }> = []
+    for (const chore of chores) {
+      for (const a of chore.assignments) {
+        if (a.assignee.id === member.user.id && a.status === 'APPROVED') {
+          approved.push({ chore, assignment: a })
+        }
+      }
+    }
+    approved.sort((a, b) =>
+      new Date(b.assignment.approvedAt ?? '').getTime() - new Date(a.assignment.approvedAt ?? '').getTime(),
+    )
+    return approved.slice(0, 3)
+  }, [chores, member.user.id])
+
+  return (
+    <div className="flex flex-col gap-2 min-w-0">
+      {/* Header is outside DroppableZone so it never re-renders during drag */}
+      <div className="flex items-center gap-2 px-1">
+        <Avatar className="size-6 shrink-0">
+          {member.user.avatarUrl && <AvatarImage src={member.user.avatarUrl} alt={name} />}
+          <AvatarFallback
+            className="text-[10px] text-white font-bold"
+            style={{ backgroundColor: member.user.accentColor }}
+          >
+            {initials}
+          </AvatarFallback>
+        </Avatar>
+        <span className="text-xs font-semibold truncate flex-1">{name}{isMe && ' (you)'}</span>
+        <Badge variant="secondary" className="text-[10px] shrink-0">{member.points} pts</Badge>
+      </div>
+
+      <DroppableZone id={`member-${member.user.id}`}>
+        {myAssignments.length === 0 && recentApproved.length === 0 && (
+          <div className="flex items-center justify-center h-16 text-xs text-muted-foreground">
+            {isPrivileged ? 'Drag a chore here' : 'No chores'}
+          </div>
+        )}
+
+        {myAssignments.map(({ chore, assignment }) => (
+          <DraggableAssignmentCard
+            key={assignment.id}
+            chore={chore}
+            assignment={assignment}
+            currentUserId={currentUserId}
+            isPrivileged={isPrivileged}
+            canDrag={isPrivileged}
+            onComplete={onComplete}
+            onApprove={onApprove}
+            onReject={onReject}
+            onRevoke={onRevoke}
+          />
+        ))}
+
+        {recentApproved.length > 0 && (
+          <div className="mt-1 flex flex-col gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1">
+              Done
+            </span>
+            {recentApproved.map(({ chore, assignment }) => (
+              <DraggableAssignmentCard
+                key={assignment.id}
+                chore={chore}
+                assignment={assignment}
+                currentUserId={currentUserId}
+                isPrivileged={isPrivileged}
+                canDrag={false}
+                onComplete={onComplete}
+                onApprove={onApprove}
+                onReject={onReject}
+                onRevoke={onRevoke}
+              />
+            ))}
+          </div>
+        )}
+      </DroppableZone>
+    </div>
+  )
+})
+
+// ─── Kanban board ─────────────────────────────────────────────────────────────
+
+function KanbanBoard({
+  family,
+  currentUserId,
+  isPrivileged,
+  refetch,
+  onEditChore,
+  onDeleteChore,
+}: {
+  family: GqlFamilyForChores
+  currentUserId: string
+  isPrivileged: boolean
+  refetch: (opts?: object) => void
+  onEditChore: (c: GqlChoreDetail) => void
+  onDeleteChore: (c: GqlChoreDetail) => void
+}) {
+  const [, assignChore] = useMutation(ASSIGN_CHORE_MUTATION)
+  const [, reassignChore] = useMutation(REASSIGN_CHORE_MUTATION)
+  const [, unassignChore] = useMutation(UNASSIGN_CHORE_MUTATION)
+  const [, completeChore] = useMutation(COMPLETE_CHORE_MUTATION)
+  const [, approveChore] = useMutation(APPROVE_CHORE_MUTATION)
+  const [, rejectChore] = useMutation(REJECT_CHORE_MUTATION)
+  const [, revokeApproval] = useMutation(REVOKE_CHORE_APPROVAL_MUTATION)
+
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const activeDataRef = useRef<Record<string, unknown>>({})
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+  )
+
+  // Multi-assign chores always stay in the pool; single-assign chores leave when assigned
+  const poolChores = useMemo(() => {
+    return family.chores.filter((chore) => {
+      if (chore.isMulti) return true
+      const active = chore.assignments.filter(
+        (a) => a.status === 'PENDING' || a.status === 'COMPLETED' || a.status === 'REJECTED',
+      )
+      return active.length === 0
+    })
+  }, [family.chores])
+
+  // Stable callbacks so memoized columns don't re-render on each board render
+  const handleComplete = useCallback(async (assignmentId: string) => {
+    const res = await completeChore({ assignmentId })
+    if (res.error) {
+      toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Something went wrong' })
+      return
+    }
+    toastManager.add({ title: 'Great job! Waiting for approval ⭐' })
+    refetch({ requestPolicy: 'network-only' })
+  }, [completeChore, refetch])
+
+  const handleApprove = useCallback(async (assignmentId: string) => {
     const res = await approveChore({ assignmentId })
     if (res.error) {
       toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Approve failed' })
@@ -698,9 +718,9 @@ function ParentView({
       toastManager.add({ title: 'Chore approved! Points awarded.' })
       refetch({ requestPolicy: 'network-only' })
     }
-  }
+  }, [approveChore, refetch])
 
-  async function handleReject(assignmentId: string) {
+  const handleReject = useCallback(async (assignmentId: string) => {
     const res = await rejectChore({ assignmentId })
     if (res.error) {
       toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Reject failed' })
@@ -708,103 +728,116 @@ function ParentView({
       toastManager.add({ title: 'Chore sent back for a redo.' })
       refetch({ requestPolicy: 'network-only' })
     }
+  }, [rejectChore, refetch])
+
+  const handleRevoke = useCallback(async (assignmentId: string) => {
+    const res = await revokeApproval({ assignmentId })
+    if (res.error) {
+      toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Revoke failed' })
+    } else {
+      toastManager.add({ title: 'Approval revoked — points deducted.' })
+      refetch({ requestPolicy: 'network-only' })
+    }
+  }, [revokeApproval, refetch])
+
+  // Drag overlay source data
+  const activeChore = activeId?.startsWith('chore-')
+    ? family.chores.find((c) => c.id === (activeDataRef.current.choreId as string))
+    : null
+  const activeAssignment = activeId?.startsWith('assignment-')
+    ? (() => {
+        const choreId = activeDataRef.current.choreId as string
+        const assignmentId = activeDataRef.current.assignmentId as string
+        const chore = family.chores.find((c) => c.id === choreId)
+        const assignment = chore?.assignments.find((a) => a.id === assignmentId)
+        return chore && assignment ? { chore, assignment } : null
+      })()
+    : null
+
+  function handleDragStart(event: DragStartEvent) {
+    setActiveId(String(event.active.id))
+    activeDataRef.current = (event.active.data.current ?? {}) as Record<string, unknown>
   }
 
-  function openCreate() { setEditTarget(undefined); setChoreDialogOpen(true) }
-  function openEdit(c: GqlChoreDetail) { setEditTarget(c); setChoreDialogOpen(true) }
-  function closeChoreDialog() { setChoreDialogOpen(false); setEditTarget(undefined) }
+  async function handleDragEnd(event: DragEndEvent) {
+    setActiveId(null)
+    activeDataRef.current = {}
+    const { active, over } = event
+    if (!over) return
+
+    const overId = String(over.id)
+    const dragId = String(active.id)
+    const data = (active.data.current ?? {}) as Record<string, unknown>
+
+    if (dragId.startsWith('chore-')) {
+      if (overId.startsWith('member-')) {
+        const memberId = overId.replace('member-', '')
+        const res = await assignChore({ choreId: data.choreId as string, assigneeId: memberId })
+        if (res.error) toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Assign failed' })
+        else refetch({ requestPolicy: 'network-only' })
+      }
+    } else if (dragId.startsWith('assignment-')) {
+      const assignmentId = data.assignmentId as string
+      const currentAssigneeId = data.assigneeId as string
+
+      if (overId === 'pool') {
+        const res = await unassignChore({ assignmentId })
+        if (res.error) toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Unassign failed' })
+        else refetch({ requestPolicy: 'network-only' })
+      } else if (overId.startsWith('member-')) {
+        const newMemberId = overId.replace('member-', '')
+        if (newMemberId !== currentAssigneeId) {
+          const res = await reassignChore({ assignmentId, assigneeId: newMemberId })
+          if (res.error) toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Reassign failed' })
+          else refetch({ requestPolicy: 'network-only' })
+        }
+      }
+    }
+  }
 
   return (
-    <div className="flex flex-col gap-4">
-      <Tabs defaultValue="approval">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <TabsList>
-            <TabsTab value="approval">
-              Needs approval
-              {pendingApproval.length > 0 && (
-                <span className="ml-1.5 rounded-full bg-primary text-primary-foreground px-1.5 py-0.5 text-[10px] font-bold leading-none">
-                  {pendingApproval.length}
-                </span>
-              )}
-            </TabsTab>
-            <TabsTab value="manage">Chores</TabsTab>
-          </TabsList>
-
-          <Button type="button" size="sm" onClick={openCreate}>
-            <PlusIcon className="size-4" />
-            New chore
-          </Button>
-        </div>
-
-        <TabsPanel value="approval" className="mt-3">
-          {pendingApproval.length === 0 ? (
-            <Empty className="py-12">
-              <EmptyDescription>Nothing needs approval right now.</EmptyDescription>
-            </Empty>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {pendingApproval.map(({ assignment, chore }) => (
-                <ApprovalCard
-                  key={assignment.id}
-                  assignment={assignment}
-                  chore={chore}
-                  aliasMap={aliasMap}
-                  onApprove={handleApprove}
-                  onReject={handleReject}
-                />
-              ))}
-            </div>
-          )}
-        </TabsPanel>
-
-        <TabsPanel value="manage" className="mt-3">
-          {family.chores.length === 0 ? (
-            <Empty className="py-12">
-              <EmptyDescription>No chores yet. Create one to get started.</EmptyDescription>
-            </Empty>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {family.chores.map((chore) => (
-                <ChoreListItem
-                  key={chore.id}
-                  chore={chore}
-                  members={family.members}
-                  aliasMap={aliasMap}
-                  onAssign={(c) => setAssignTarget(c)}
-                  onEdit={openEdit}
-                  onDelete={() => refetch({ requestPolicy: 'network-only' })}
-                />
-              ))}
-            </div>
-          )}
-        </TabsPanel>
-      </Tabs>
-
-      {/* Create / Edit dialog */}
-      <Dialog open={choreDialogOpen} onOpenChange={(open) => { if (!open) closeChoreDialog() }}>
-        <ChoreFormDialog
-          familyId={family.id}
-          chore={editTarget}
-          open={choreDialogOpen}
-          onClose={closeChoreDialog}
-          onSaved={() => refetch({ requestPolicy: 'network-only' })}
+    <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-4 pb-4">
+        <PoolColumn
+          chores={poolChores}
+          isPrivileged={isPrivileged}
+          onEdit={onEditChore}
+          onDelete={onDeleteChore}
         />
-      </Dialog>
 
-      {/* Assign dialog */}
-      {assignTarget && (
-        <Dialog open onOpenChange={(open) => { if (!open) setAssignTarget(null) }}>
-          <AssignChoreDialog
-            key={assignTarget.id}
-            chore={assignTarget}
-            members={family.members}
-            open
-            onClose={() => setAssignTarget(null)}
-            onAssigned={() => refetch({ requestPolicy: 'network-only' })}
+        {family.members.map((member) => (
+          <MemberColumn
+            key={member.user.id}
+            member={member}
+            chores={family.chores}
+            currentUserId={currentUserId}
+            isPrivileged={isPrivileged}
+            onComplete={handleComplete}
+            onApprove={handleApprove}
+            onReject={handleReject}
+            onRevoke={handleRevoke}
           />
-        </Dialog>
-      )}
-    </div>
+        ))}
+      </div>
+
+      <DragOverlay>
+        {activeChore && (
+          <div className="w-[210px] rotate-2 shadow-2xl">
+            <CardContent chore={activeChore} isOwn={false} isPrivileged={false} />
+          </div>
+        )}
+        {activeAssignment && (
+          <div className="w-[210px] rotate-2 shadow-2xl">
+            <CardContent
+              chore={activeAssignment.chore}
+              assignment={activeAssignment.assignment}
+              isOwn={false}
+              isPrivileged={false}
+            />
+          </div>
+        )}
+      </DragOverlay>
+    </DndContext>
   )
 }
 
@@ -817,6 +850,12 @@ export function ChoresPage() {
   const role: string = membership?.role ?? 'CHILD'
   const isPrivileged = role === 'OWNER' || role === 'PARENT' || role === 'GUARDIAN'
 
+  const [choreDialogOpen, setChoreDialogOpen] = useState(false)
+  const [editTarget, setEditTarget] = useState<GqlChoreDetail | undefined>()
+  const [clearing, setClearing] = useState(false)
+
+  const [, clearCompleted] = useMutation(CLEAR_COMPLETED_ASSIGNMENTS_MUTATION)
+
   const [{ data, fetching, error }, refetch] = useQuery({
     query: FAMILY_CHORES_QUERY,
     variables: { familyId },
@@ -825,6 +864,59 @@ export function ChoresPage() {
   })
 
   const family: GqlFamilyForChores | null = data?.family ?? null
+
+  const pendingApprovalCount = useMemo(() => {
+    if (!family) return 0
+    let count = 0
+    for (const chore of family.chores) {
+      for (const a of chore.assignments) {
+        if (a.status === 'COMPLETED') count++
+      }
+    }
+    return count
+  }, [family])
+
+  const approvedCount = useMemo(() => {
+    if (!family) return 0
+    let count = 0
+    for (const chore of family.chores) {
+      for (const a of chore.assignments) {
+        if (a.status === 'APPROVED') count++
+      }
+    }
+    return count
+  }, [family])
+
+  function openCreate() {
+    setEditTarget(undefined)
+    setChoreDialogOpen(true)
+  }
+
+  function openEdit(c: GqlChoreDetail) {
+    setEditTarget(c)
+    setChoreDialogOpen(true)
+  }
+
+  function closeChoreDialog() {
+    setChoreDialogOpen(false)
+    setEditTarget(undefined)
+  }
+
+  async function handleClearCompleted() {
+    setClearing(true)
+    try {
+      const res = await clearCompleted({ familyId })
+      if (res.error) {
+        toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Clear failed' })
+      } else {
+        const count = res.data?.clearCompletedAssignments ?? 0
+        toastManager.add({ title: `Cleared ${count} completed chore${count !== 1 ? 's' : ''}` })
+        refetch({ requestPolicy: 'network-only' })
+      }
+    } finally {
+      setClearing(false)
+    }
+  }
 
   if (!familyId) {
     return (
@@ -836,11 +928,13 @@ export function ChoresPage() {
 
   if (fetching && !data) {
     return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-8 w-48" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-40 rounded-2xl" />)}
-        </div>
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-4 pb-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="flex flex-col gap-2 min-w-0">
+            <Skeleton className="h-5 w-24" />
+            <Skeleton className="h-[300px] rounded-xl" />
+          </div>
+        ))}
       </div>
     )
   }
@@ -855,15 +949,56 @@ export function ChoresPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <h1 className="text-lg font-semibold">Chores</h1>
+
+        {isPrivileged && (
+          <div className="flex items-center gap-2">
+            {pendingApprovalCount > 0 && (
+              <Badge variant="secondary" className="gap-1.5">
+                <ClockIcon className="size-3 animate-pulse text-amber-500" />
+                {pendingApprovalCount} awaiting approval
+              </Badge>
+            )}
+            {approvedCount > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleClearCompleted}
+                loading={clearing}
+                className="text-muted-foreground"
+              >
+                <Eraser className="size-3.5" />
+                Clear completed
+              </Button>
+            )}
+            <Button type="button" size="sm" onClick={openCreate}>
+              <PlusIcon className="size-4" />
+              New chore
+            </Button>
+          </div>
+        )}
       </div>
 
-      {isPrivileged ? (
-        <ParentView family={family} refetch={refetch} />
-      ) : (
-        <ChildView family={family} currentUserId={user?.id ?? ''} refetch={refetch} />
-      )}
+      <KanbanBoard
+        family={family}
+        currentUserId={user?.id ?? ''}
+        isPrivileged={isPrivileged}
+        refetch={refetch}
+        onEditChore={openEdit}
+        onDeleteChore={() => refetch({ requestPolicy: 'network-only' })}
+      />
+
+      <Dialog open={choreDialogOpen} onOpenChange={(open) => { if (!open) closeChoreDialog() }}>
+        <ChoreFormDialog
+          familyId={familyId}
+          chore={editTarget}
+          open={choreDialogOpen}
+          onClose={closeChoreDialog}
+          onSaved={() => refetch({ requestPolicy: 'network-only' })}
+        />
+      </Dialog>
     </div>
   )
 }

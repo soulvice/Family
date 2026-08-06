@@ -13,6 +13,7 @@
     "@family/db": "workspace:*",
     "@fastify/cors": "^10.0.0",
     "@fastify/websocket": "^11.0.0",
+    "@immich/sdk": "^3.1.0",
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.0",
     "fast-xml-parser": "^4.5.0",

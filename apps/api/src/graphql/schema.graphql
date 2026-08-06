@@ -36,6 +36,7 @@ type User {
   accentColor: String!
   pinSet: Boolean!
   timezone: String
+  birthday: String
   memberships: [FamilyMember!]!
   createdAt: DateTime!
 }
@@ -70,6 +71,7 @@ type FamilyMember {
   role: MemberRole!
   points: Int!
   alias: String
+  immichPersonId: String
   joinedAt: DateTime!
 }
 
@@ -165,6 +167,8 @@ type Chore {
   description: String
   pointValue: Int!
   recurrence: String
+  isCore: Boolean!
+  isMulti: Boolean!
   assignments: [ChoreAssignment!]!
   createdAt: DateTime!
 }
@@ -264,6 +268,51 @@ type Query {
   files(familyId: ID!, folderId: ID): [File!]!
   prizes(familyId: ID!): [Prize!]!
   s3Config: S3Config!
+  immichConfig: ImmichConfig!
+  immichAlbums: [ImmichAlbum!]!
+  immichAlbum(id: ID!): ImmichAlbumDetail
+  immichPeople: [ImmichPerson!]!
+  memberPhotos(memberId: ID!): [ImmichAsset!]!
+}
+
+# ─── Immich ───────────────────────────────────────────────────────────────────
+
+type ImmichConfig {
+  url: String
+  apiKeySet: Boolean!
+}
+
+input ImmichConfigInput {
+  url: String
+  apiKey: String
+}
+
+type ImmichPerson {
+  id: ID!
+  name: String!
+  isHidden: Boolean!
+}
+
+type ImmichAlbum {
+  id: ID!
+  albumName: String!
+  description: String
+  albumThumbnailAssetId: String
+  assetCount: Int!
+}
+
+type ImmichAsset {
+  id: ID!
+  originalFileName: String!
+  type: String!
+}
+
+type ImmichAlbumDetail {
+  id: ID!
+  albumName: String!
+  description: String
+  albumThumbnailAssetId: String
+  assets: [ImmichAsset!]!
 }
 
 # ─── Mutations ────────────────────────────────────────────────────────────────
@@ -280,8 +329,8 @@ type Mutation {
   updateProfile(displayName: String, accentColor: String, avatarUrl: String, timezone: String): User!
 
   # Admin — owner-only user management
-  createFamilyMember(familyId: ID!, displayName: String!, email: String, pin: String!, role: MemberRole, accentColor: String): FamilyMember!
-  adminUpdateUser(userId: ID!, displayName: String, email: String, accentColor: String): User!
+  createFamilyMember(familyId: ID!, displayName: String!, email: String, pin: String!, role: MemberRole, accentColor: String, birthday: String): FamilyMember!
+  adminUpdateUser(userId: ID!, displayName: String, email: String, accentColor: String, birthday: String): User!
   adminResetPassword(userId: ID!, password: String!): Boolean!
   adminResetPin(userId: ID!, pin: String): Boolean!
 
@@ -298,6 +347,7 @@ type Mutation {
   createCalendar(familyId: ID!, name: String!, color: String, ownerId: ID): Calendar!
   updateCalendar(id: ID!, name: String, color: String): Calendar!
   deleteCalendar(id: ID!): Boolean!
+  clearCalendar(id: ID!): Boolean!
   createEvent(input: CreateEventInput!): CalendarEvent!
   updateEvent(id: ID!, input: UpdateEventInput!): CalendarEvent!
   deleteEvent(id: ID!): Boolean!
@@ -309,11 +359,19 @@ type Mutation {
   toggleReminder(id: ID!): Reminder!
   deleteReminder(id: ID!): Boolean!
 
+  # Points management (owner / parent)
+  adjustPoints(memberId: ID!, delta: Int!): FamilyMember!
+  resetPoints(memberId: ID!): FamilyMember!
+  revokeChoreApproval(assignmentId: ID!): ChoreAssignment!
+
   # Chore
-  createChore(familyId: ID!, title: String!, description: String, pointValue: Int, recurrence: String): Chore!
-  updateChore(id: ID!, title: String, description: String, pointValue: Int, recurrence: String): Chore!
+  createChore(familyId: ID!, title: String!, description: String, pointValue: Int, recurrence: String, isCore: Boolean, isMulti: Boolean): Chore!
+  updateChore(id: ID!, title: String, description: String, pointValue: Int, recurrence: String, isCore: Boolean, isMulti: Boolean): Chore!
   deleteChore(id: ID!): Boolean!
   assignChore(choreId: ID!, assigneeId: ID!, dueAt: DateTime): ChoreAssignment!
+  reassignChore(assignmentId: ID!, assigneeId: ID!): ChoreAssignment!
+  unassignChore(assignmentId: ID!): Boolean!
+  clearCompletedAssignments(familyId: ID!): Int!
   completeChore(assignmentId: ID!): ChoreAssignment!
   approveChore(assignmentId: ID!): ChoreAssignment!
   rejectChore(assignmentId: ID!): ChoreAssignment!
@@ -334,6 +392,8 @@ type Mutation {
   # Settings
   updateS3Config(input: S3ConfigInput!): S3Config!
   testS3Connection: String
+  updateImmichConfig(input: ImmichConfigInput!): ImmichConfig!
+  linkMemberToImmich(memberId: ID!, immichPersonId: String): FamilyMember!
 
   # Avatar
   requestAvatarUpload(mimeType: String): UploadRequest!

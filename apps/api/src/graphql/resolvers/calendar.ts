@@ -95,8 +95,16 @@ export const calendarResolvers = {
     },
 
     deleteCalendar: (_: unknown, { id }: { id: string }, ctx: Context) => {
-      requireCalendarAccess(ctx, id)
+      const calendar = requireCalendarAccess(ctx, id)
+      if (calendar.owner_id)
+        throw new GraphQLError('Member calendars cannot be deleted', { extensions: { code: 'FORBIDDEN' } })
       ctx.db.prepare('DELETE FROM calendars WHERE id = ?').run(id)
+      return true
+    },
+
+    clearCalendar: (_: unknown, { id }: { id: string }, ctx: Context) => {
+      requireCalendarAccess(ctx, id)
+      ctx.db.prepare('DELETE FROM calendar_events WHERE calendar_id = ?').run(id)
       return true
     },
 

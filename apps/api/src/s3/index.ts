@@ -1,5 +1,6 @@
 import { S3Client, DeleteObjectCommand, PutObjectCommand, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import type { Readable } from 'node:stream'
 
 export interface S3Config {
   bucket: string
@@ -60,6 +61,21 @@ export async function presignedGetUrl(key: string, expiresIn = 3600): Promise<st
 
 export async function deleteObject(key: string): Promise<void> {
   await s3.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }))
+}
+
+export interface S3ObjectStream {
+  body: Readable
+  contentType: string
+  contentLength: number | undefined
+}
+
+export async function streamObject(key: string): Promise<S3ObjectStream> {
+  const res = await s3.send(new GetObjectCommand({ Bucket: config.bucket, Key: key }))
+  return {
+    body: res.Body as Readable,
+    contentType: res.ContentType ?? 'application/octet-stream',
+    contentLength: res.ContentLength,
+  }
 }
 
 export async function testConnection(): Promise<string | null> {

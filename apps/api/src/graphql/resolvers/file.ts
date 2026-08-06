@@ -1,5 +1,5 @@
 import { GraphQLError } from 'graphql'
-import { presignedPutUrl, presignedGetUrl, deleteObject, s3Key, getBucket } from '../../s3/index.js'
+import { presignedPutUrl, deleteObject, s3Key, getBucket } from '../../s3/index.js'
 import type { Context } from '../../context.js'
 import type { DbUser, DbFile, DbFolder } from '@family/db'
 
@@ -31,7 +31,7 @@ async function buildAvatarUpload(userId: string, mimeType: string, ctx: Context)
   const id = crypto.randomUUID()
   const ext = mimeToExt(mimeType)
   const key = s3Key('avatars', userId, `${id}.${ext}`)
-  const [uploadUrl, downloadUrl] = await Promise.all([presignedPutUrl(key, mimeType), presignedGetUrl(key)])
+  const uploadUrl = await presignedPutUrl(key, mimeType)
 
   ctx.db.prepare("UPDATE users SET avatar_url = ?, updated_at = datetime('now') WHERE id = ?").run(key, userId)
 
@@ -48,7 +48,7 @@ async function buildAvatarUpload(userId: string, mimeType: string, ctx: Context)
       mime_type: mimeType,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-      downloadUrl,
+      downloadUrl: `/asset/avatar/${userId}`,
     },
     uploadUrl,
   }
@@ -69,7 +69,7 @@ export const fileResolvers = {
       const rows = ctx.db
         .prepare('SELECT * FROM files WHERE family_id = ? AND folder_id IS ?')
         .all(familyId, folderId ?? null) as unknown as DbFile[]
-      return Promise.all(rows.map(async (f) => ({ ...f, downloadUrl: await presignedGetUrl(f.s3_key) })))
+      return rows.map((f) => ({ ...f, downloadUrl: `/asset/file/${f.id}` }))
     },
   },
 
@@ -81,11 +81,11 @@ export const fileResolvers = {
       r.parent_id ? ctx.db.prepare('SELECT * FROM folders WHERE id = ?').get(r.parent_id) : null,
     children: (r: DbFolder, _: unknown, ctx: Context) =>
       r.id === 'root' ? [] : ctx.db.prepare('SELECT * FROM folders WHERE parent_id = ?').all(r.id),
-    files: async (r: DbFolder, _: unknown, ctx: Context) => {
+    files: (r: DbFolder, _: unknown, ctx: Context) => {
       const rows = ctx.db
         .prepare('SELECT * FROM files WHERE family_id = ? AND folder_id IS ?')
         .all(r.family_id, r.id === 'root' ? null : r.id) as unknown as DbFile[]
-      return Promise.all(rows.map(async (f) => ({ ...f, downloadUrl: await presignedGetUrl(f.s3_key) })))
+      return rows.map((f) => ({ ...f, downloadUrl: `/asset/file/${f.id}` }))
     },
   },
 
@@ -99,7 +99,7 @@ export const fileResolvers = {
       ctx.db.prepare('SELECT * FROM families WHERE id = ?').get(r.family_id),
     createdAt: (r: DbFile) => r.created_at,
     downloadUrl: (r: DbFile & { downloadUrl?: string }) =>
-      r.downloadUrl ?? presignedGetUrl(r.s3_key),
+      r.downloadUrl ?? `/asset/file/${r.id}`,
   },
 
   Mutation: {
@@ -140,8 +140,8 @@ export const fileResolvers = {
         .run(id, familyId, folderId ?? null, user.id, name, key, getBucket(), size, mimeType)
 
       const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      const [uploadUrl, downloadUrl] = await Promise.all([presignedPutUrl(key, mimeType), presignedGetUrl(key)])
-      return { file: { ...file, downloadUrl }, uploadUrl }
+      const uploadUrl = await presignedPutUrl(key, mimeType)
+      return { file: { ...file, downloadUrl: `/asset/file/${id}` }, uploadUrl }
     },
 
     deleteFile: async (_: unknown, { id }: { id: string }, ctx: Context) => {

@@ -2,7 +2,6 @@ import { GraphQLError } from 'graphql'
 import { hashPassword, verifyPassword } from '../../auth/password.js'
 import { signAccessToken, signRefreshToken } from '../../auth/jwt.js'
 import { makeRefreshCookie, clearRefreshCookie } from '../../context.js'
-import { presignedGetUrl } from '../../s3/index.js'
 import type { Context } from '../../context.js'
 import type { DbUser, DbRefreshToken } from '@family/db'
 
@@ -56,22 +55,23 @@ export const authResolvers = {
         accent_color: string
         pin_hash: string | null
       }>
-      return Promise.all(rows.map(async (r) => ({
+      return rows.map((r) => ({
         id: r.id,
         displayName: r.display_name,
-        avatarUrl: r.avatar_url ? await presignedGetUrl(r.avatar_url) : null,
+        avatarUrl: r.avatar_url ? `/asset/avatar/${r.id}` : null,
         accentColor: r.accent_color,
         pinSet: r.pin_hash !== null,
-      })))
+      }))
     },
   },
 
   User: {
     displayName: (r: DbUser) => r.display_name,
-    avatarUrl: (r: DbUser) => r.avatar_url ? presignedGetUrl(r.avatar_url) : null,
+    avatarUrl: (r: DbUser) => r.avatar_url ? `/asset/avatar/${r.id}` : null,
     accentColor: (r: DbUser) => r.accent_color,
     pinSet: (r: DbUser) => r.pin_hash !== null,
     timezone: (r: DbUser) => r.timezone,
+    birthday: (r: DbUser) => r.birthday ?? null,
     createdAt: (r: DbUser) => r.created_at,
     memberships: (r: DbUser, _: unknown, ctx: Context) =>
       ctx.db.prepare('SELECT * FROM family_members WHERE user_id = ?').all(r.id),
@@ -108,6 +108,7 @@ export const authResolvers = {
         pin,
         role,
         accentColor,
+        birthday,
       }: {
         familyId: string
         displayName: string
@@ -115,6 +116,7 @@ export const authResolvers = {
         pin: string
         role?: string | null
         accentColor?: string | null
+        birthday?: string | null
       },
       ctx: Context,
     ) => {
@@ -136,8 +138,8 @@ export const authResolvers = {
       const unusablePasswordHash = await hashPassword(crypto.randomUUID())
       const pinHash = await hashPassword(pin)
       ctx.db
-        .prepare('INSERT INTO users (id, email, password_hash, pin_hash, display_name, accent_color) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(userId, email ?? null, unusablePasswordHash, pinHash, displayName, accentColor ?? '#6366f1')
+        .prepare('INSERT INTO users (id, email, password_hash, pin_hash, display_name, accent_color, birthday) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(userId, email ?? null, unusablePasswordHash, pinHash, displayName, accentColor ?? '#6366f1', birthday ?? null)
 
       const memberId = crypto.randomUUID()
       ctx.db
@@ -154,7 +156,7 @@ export const authResolvers = {
 
     adminUpdateUser: async (
       _: unknown,
-      { userId, displayName, email, accentColor }: { userId: string; displayName?: string; email?: string | null; accentColor?: string },
+      { userId, displayName, email, accentColor, birthday }: { userId: string; displayName?: string; email?: string | null; accentColor?: string; birthday?: string | null },
       ctx: Context,
     ) => {
       requireOwner(ctx)
@@ -173,6 +175,8 @@ export const authResolvers = {
       }
       if (accentColor !== undefined)
         ctx.db.prepare("UPDATE users SET accent_color = ?, updated_at = datetime('now') WHERE id = ?").run(accentColor, userId)
+      if (birthday !== undefined)
+        ctx.db.prepare("UPDATE users SET birthday = ?, updated_at = datetime('now') WHERE id = ?").run(birthday ?? null, userId)
 
       return ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(userId)
     },

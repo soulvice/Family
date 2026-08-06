@@ -1,0 +1,66 @@
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
+import { db } from '@family/db'
+import type { DbUser, DbFile } from '@family/db'
+import { streamObject } from './s3/index.js'
+import { verifyAccessToken } from './auth/jwt.js'
+import { parseCookieHeader, REFRESH_COOKIE } from './context.js'
+
+function authUser(request: FastifyRequest): DbUser | null {
+  const auth = request.headers.authorization
+  if (auth?.startsWith('Bearer ')) {
+    try {
+      const payload = verifyAccessToken(auth.slice(7))
+      return db.prepare('SELECT * FROM users WHERE id = ?').get(payload.userId) as unknown as DbUser | null
+    } catch { /* expired/invalid */ }
+  }
+  // Fallback: refresh token cookie (sent automatically by browser)
+  const cookie = request.headers.cookie ?? null
+  const rt = parseCookieHeader(cookie, REFRESH_COOKIE)
+  if (rt) {
+    const stored = db.prepare(
+      'SELECT user_id FROM refresh_tokens WHERE token = ? AND expires_at > datetime("now")',
+    ).get(rt) as { user_id: string } | undefined
+    if (stored) {
+      return db.prepare('SELECT * FROM users WHERE id = ?').get(stored.user_id) as unknown as DbUser | null
+    }
+  }
+  return null
+}
+
+async function sendAsset(reply: FastifyReply, key: string) {
+  try {
+    const { body, contentType, contentLength } = await streamObject(key)
+    reply.header('Content-Type', contentType)
+    if (contentLength != null) reply.header('Content-Length', contentLength)
+    // Cache for 7 days — content is addressed by UUID key so changes = new key
+    reply.header('Cache-Control', 'public, max-age=604800, immutable')
+    return reply.send(body)
+  } catch {
+    return reply.status(404).send({ error: 'Not found' })
+  }
+}
+
+export async function registerAssetRoutes(app: FastifyInstance) {
+  // Avatar — no auth required; UUIDs are unguessable and avatars are non-sensitive
+  app.get('/asset/avatar/:userId', async (request: FastifyRequest<{ Params: { userId: string } }>, reply: FastifyReply) => {
+    const user = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(request.params.userId) as { avatar_url: string | null } | null
+    if (!user?.avatar_url) return reply.status(404).send({ error: 'No avatar' })
+    return sendAsset(reply, user.avatar_url)
+  })
+
+  // File — requires auth; caller must be a family member with access to the file
+  app.get('/asset/file/:fileId', async (request: FastifyRequest<{ Params: { fileId: string } }>, reply: FastifyReply) => {
+    const caller = authUser(request)
+    if (!caller) return reply.status(401).send({ error: 'Unauthorized' })
+
+    const file = db.prepare('SELECT * FROM files WHERE id = ?').get(request.params.fileId) as unknown as DbFile | null
+    if (!file) return reply.status(404).send({ error: 'Not found' })
+
+    // Verify caller is a member of the file's family
+    const member = db.prepare('SELECT id FROM family_members WHERE family_id = ? AND user_id = ?').get(file.family_id, caller.id)
+    if (!member) return reply.status(403).send({ error: 'Forbidden' })
+
+    reply.header('Content-Disposition', `attachment; filename="${encodeURIComponent(file.name)}"`)
+    return sendAsset(reply, file.s3_key)
+  })
+}

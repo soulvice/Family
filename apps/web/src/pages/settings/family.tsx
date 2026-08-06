@@ -1,14 +1,24 @@
 import { useCallback, useRef, useState } from 'react'
 import { useQuery, useMutation } from 'urql'
-import { CameraIcon, PlusIcon, KeyRoundIcon, LockIcon, PencilIcon, Trash2Icon, ShieldCheckIcon } from 'lucide-react'
+import { format, parseISO } from 'date-fns'
+import { CameraIcon, PlusIcon, KeyRoundIcon, LockIcon, PencilIcon, Trash2Icon, ShieldCheckIcon, StarIcon, PlusCircleIcon, MinusCircleIcon, RotateCcwIcon } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogClose, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@/components/ui/dialog'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { BirthdayPicker } from '@/components/ui/date-picker'
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectPopup,
+  SelectItem,
+} from '@/components/ui/select'
+import { ColorPickerPopover } from '@/components/ui/color-picker'
 import { useAuth } from '@/contexts/auth-context'
 import {
   FAMILY_MEMBERS_QUERY,
@@ -20,9 +30,13 @@ import {
   REMOVE_MEMBER_MUTATION,
   REQUEST_AVATAR_UPLOAD_MUTATION,
   ADMIN_REQUEST_AVATAR_UPLOAD_MUTATION,
+  ADJUST_POINTS_MUTATION,
+  RESET_POINTS_MUTATION,
+  IMMICH_PEOPLE_QUERY,
+  LINK_MEMBER_TO_IMMICH_MUTATION,
   type GqlFamilyMemberWithUser,
+  type GqlImmichPerson,
 } from '@/lib/gql'
-import { cn } from '@/lib/utils'
 
 const ROLE_LABELS: Record<string, string> = {
   OWNER: 'Owner',
@@ -31,34 +45,8 @@ const ROLE_LABELS: Record<string, string> = {
   CHILD: 'Child',
 }
 
-const ACCENT_PRESETS = [
-  '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e',
-  '#f97316', '#eab308', '#22c55e', '#14b8a6',
-  '#3b82f6', '#06b6d4',
-]
-
 function initials(name: string) {
   return name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
-}
-
-function AccentPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {ACCENT_PRESETS.map((color) => (
-        <button
-          key={color}
-          type="button"
-          onClick={() => onChange(color)}
-          className={cn(
-            'size-6 rounded-full transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            value === color && 'ring-2 ring-offset-2 ring-ring scale-110',
-          )}
-          style={{ backgroundColor: color }}
-          aria-label={color}
-        />
-      ))}
-    </div>
-  )
 }
 
 // ─── Add member dialog ────────────────────────────────────────────────────────
@@ -76,6 +64,8 @@ function AddMemberDialog({
 }) {
   const [, createMember] = useMutation(CREATE_FAMILY_MEMBER_MUTATION)
   const [accentColor, setAccentColor] = useState('#6366f1')
+  const [birthday, setBirthday] = useState('')
+  const [role, setRole] = useState('CHILD')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -94,8 +84,9 @@ function AddMemberDialog({
       displayName: String(data.get('displayName') ?? ''),
       email: String(data.get('email') ?? '') || null,
       pin,
-      role: String(data.get('role') ?? 'CHILD'),
+      role,
       accentColor,
+      birthday: birthday || null,
     })
     setLoading(false)
 
@@ -125,15 +116,20 @@ function AddMemberDialog({
             </Field>
             <Field>
               <FieldLabel>Role</FieldLabel>
-              <select
-                name="role"
-                defaultValue="CHILD"
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/24 dark:bg-input/32"
-              >
-                <option value="PARENT">Parent</option>
-                <option value="GUARDIAN">Guardian</option>
-                <option value="CHILD">Child</option>
-              </select>
+              <Select value={role} onValueChange={(v) => setRole(v ?? 'CHILD')}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="PARENT">Parent</SelectItem>
+                  <SelectItem value="GUARDIAN">Guardian</SelectItem>
+                  <SelectItem value="CHILD">Child</SelectItem>
+                </SelectPopup>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel>Birthday <span className="text-muted-foreground font-normal">(optional)</span></FieldLabel>
+              <BirthdayPicker value={birthday} onChange={setBirthday} placeholder="Pick a date" />
             </Field>
             <Field>
               <FieldLabel>PIN <span className="text-muted-foreground font-normal">(4–6 digits)</span></FieldLabel>
@@ -163,7 +159,7 @@ function AddMemberDialog({
             </Field>
             <Field>
               <FieldLabel>Accent color</FieldLabel>
-              <AccentPicker value={accentColor} onChange={setAccentColor} />
+              <ColorPickerPopover value={accentColor} onChange={(c) => setAccentColor(c ?? '#6366f1')} />
             </Field>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex gap-2 justify-end">
@@ -196,7 +192,12 @@ function EditMemberDialog({
   const [, updateAlias] = useMutation(UPDATE_MEMBER_ALIAS_MUTATION)
   const [, requestAvatarUpload] = useMutation(REQUEST_AVATAR_UPLOAD_MUTATION)
   const [, adminRequestAvatarUpload] = useMutation(ADMIN_REQUEST_AVATAR_UPLOAD_MUTATION)
+  const [, linkToImmich] = useMutation(LINK_MEMBER_TO_IMMICH_MUTATION)
+  const [{ data: peopleData }] = useQuery({ query: IMMICH_PEOPLE_QUERY, requestPolicy: 'cache-first' })
+  const immichPeople: GqlImmichPerson[] = peopleData?.immichPeople ?? []
   const [accentColor, setAccentColor] = useState(member.user.accentColor)
+  const [birthday, setBirthday] = useState(member.user.birthday ?? '')
+  const [immichPersonId, setImmichPersonId] = useState(member.immichPersonId ?? '')
   const [avatarPreview, setAvatarPreview] = useState<string | null>(member.user.avatarUrl)
   const [avatarUploading, setAvatarUploading] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
@@ -248,21 +249,26 @@ function EditMemberDialog({
     setError(null)
     const data = new FormData(e.currentTarget)
     setLoading(true)
-    const [result, aliasResult] = await Promise.all([
+    const [result, aliasResult, linkResult] = await Promise.all([
       adminUpdate({
         userId: member.user.id,
         displayName: String(data.get('displayName') ?? ''),
         email: String(data.get('email') ?? '') || null,
         accentColor,
+        birthday: birthday || null,
       }),
       updateAlias({
         memberId: member.id,
         alias: String(data.get('alias') ?? '').trim() || null,
       }),
+      linkToImmich({
+        memberId: member.id,
+        immichPersonId: immichPersonId || null,
+      }),
     ])
     setLoading(false)
-    if (result.error || aliasResult.error) {
-      setError(result.error?.graphQLErrors[0]?.message ?? aliasResult.error?.graphQLErrors[0]?.message ?? 'Failed to save')
+    if (result.error || aliasResult.error || linkResult.error) {
+      setError(result.error?.graphQLErrors[0]?.message ?? aliasResult.error?.graphQLErrors[0]?.message ?? linkResult.error?.graphQLErrors[0]?.message ?? 'Failed to save')
     } else {
       onSaved()
       onClose()
@@ -326,9 +332,29 @@ function EditMemberDialog({
               <Input name="email" type="email" defaultValue={member.user.email ?? ''} placeholder="alex@example.com" />
             </Field>
             <Field>
-              <FieldLabel>Accent color</FieldLabel>
-              <AccentPicker value={accentColor} onChange={setAccentColor} />
+              <FieldLabel>Birthday <span className="text-muted-foreground font-normal">(optional)</span></FieldLabel>
+              <BirthdayPicker value={birthday} onChange={setBirthday} placeholder="Pick a date" />
             </Field>
+            <Field>
+              <FieldLabel>Accent color</FieldLabel>
+              <ColorPickerPopover value={accentColor} onChange={(c) => setAccentColor(c ?? accentColor)} />
+            </Field>
+            {immichPeople.length > 0 && (
+              <Field>
+                <FieldLabel>Immich face <span className="text-muted-foreground font-normal">(optional)</span></FieldLabel>
+                <Select value={immichPersonId || null} onValueChange={(v) => setImmichPersonId(v ?? '')}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="— Not linked —" />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value={null}>— Not linked —</SelectItem>
+                    {immichPeople.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </Field>
+            )}
             {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex gap-2 justify-end">
               <DialogClose render={<Button variant="ghost" type="button" />}>Cancel</DialogClose>
@@ -499,9 +525,145 @@ function ResetPinDialog({
   )
 }
 
+// ─── Adjust points dialog ─────────────────────────────────────────────────────
+
+function AdjustPointsDialog({
+  member,
+  open,
+  onClose,
+  onSaved,
+}: {
+  member: GqlFamilyMemberWithUser
+  open: boolean
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [, adjustPoints] = useMutation(ADJUST_POINTS_MUTATION)
+  const [, resetPoints] = useMutation(RESET_POINTS_MUTATION)
+  const [delta, setDelta] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState<'add' | 'sub' | 'reset' | null>(null)
+  const name = member.alias ?? member.user.displayName
+
+  async function handleAdjust(sign: 1 | -1) {
+    setError(null)
+    const amount = parseInt(delta, 10)
+    if (!delta || isNaN(amount) || amount <= 0) { setError('Enter a positive number'); return }
+    setLoading(sign === 1 ? 'add' : 'sub')
+    try {
+      const res = await adjustPoints({ memberId: member.id, delta: sign * amount })
+      if (res.error) throw new Error(res.error.graphQLErrors[0]?.message ?? 'Failed')
+      onSaved()
+      setDelta('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong')
+    } finally {
+      setLoading(null)
+    }
+  }
+
+  async function handleReset() {
+    setError(null)
+    setLoading('reset')
+    try {
+      const res = await resetPoints({ memberId: member.id })
+      if (res.error) throw new Error(res.error.graphQLErrors[0]?.message ?? 'Failed')
+      onSaved()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong')
+    } finally {
+      setLoading(null)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogPopup bottomStickOnMobile={false}>
+        <DialogHeader>
+          <DialogTitle>Manage points — {name}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="flex flex-col gap-4">
+            {/* Current balance */}
+            <div className="flex items-center justify-between rounded-xl border bg-muted/40 px-4 py-3">
+              <span className="text-sm text-muted-foreground">Current balance</span>
+              <span className="flex items-center gap-1.5 text-lg font-bold">
+                <StarIcon className="size-4 fill-amber-400 text-amber-400" />
+                {member.points} pts
+              </span>
+            </div>
+
+            {/* Adjust section */}
+            <div className="flex flex-col gap-2">
+              <p className="text-sm font-medium">Adjust points</p>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={delta}
+                  onChange={(e) => { setDelta(e.target.value); setError(null) }}
+                  placeholder="Amount"
+                  className="flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/24"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 text-green-600 border-green-200 hover:bg-green-50 dark:border-green-800 dark:hover:bg-green-950/30"
+                  onClick={() => handleAdjust(1)}
+                  loading={loading === 'add'}
+                >
+                  <PlusCircleIcon className="size-4" />
+                  Add
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 text-destructive border-destructive/30 hover:bg-destructive/10"
+                  onClick={() => handleAdjust(-1)}
+                  loading={loading === 'sub'}
+                >
+                  <MinusCircleIcon className="size-4" />
+                  Deduct
+                </Button>
+              </div>
+              {error && <p className="text-sm text-destructive">{error}</p>}
+            </div>
+
+            {/* Reset section */}
+            <div className="flex items-center justify-between rounded-xl border border-dashed border-destructive/30 px-4 py-3">
+              <div>
+                <p className="text-sm font-medium">Reset to zero</p>
+                <p className="text-xs text-muted-foreground">Clears all points for {name}</p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0 text-destructive border-destructive/30 hover:bg-destructive/10"
+                onClick={handleReset}
+                loading={loading === 'reset'}
+                disabled={member.points === 0}
+              >
+                <RotateCcwIcon className="size-3.5" />
+                Reset
+              </Button>
+            </div>
+
+            <div className="flex justify-end">
+              <DialogClose render={<Button variant="ghost" type="button" />}>Done</DialogClose>
+            </div>
+          </div>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
 // ─── Member row ───────────────────────────────────────────────────────────────
 
-type ActiveDialog = 'edit' | 'reset-password' | 'reset-pin' | null
+type ActiveDialog = 'edit' | 'reset-password' | 'reset-pin' | 'points' | null
 
 function MemberRow({
   member,
@@ -537,16 +699,19 @@ function MemberRow({
         </div>
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium truncate">{member.alias ?? member.user.displayName}</span>
             {isCurrentUser && <Badge variant="outline" className="shrink-0 text-xs">You</Badge>}
             <Badge className="shrink-0 text-xs">{ROLE_LABELS[member.role]}</Badge>
           </div>
-          {(member.alias || member.user.email) && (
-            <p className="text-xs text-muted-foreground truncate">
-              {[member.alias ? member.user.displayName : null, member.user.email].filter(Boolean).join(' · ')}
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground truncate mt-0.5">
+            {[
+              member.alias ? member.user.displayName : null,
+              member.user.email,
+              member.user.birthday ? `🎂 ${format(parseISO(member.user.birthday), 'MMM d')}` : null,
+              `${member.points} pts`,
+            ].filter(Boolean).join(' · ')}
+          </p>
         </div>
 
         {isOwner && (
@@ -558,6 +723,14 @@ function MemberRow({
               className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
             >
               <PencilIcon className="size-4" />
+            </button>
+            <button
+              type="button"
+              title="Manage points"
+              onClick={() => setActiveDialog('points')}
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-amber-500 transition-colors"
+            >
+              <StarIcon className="size-4" />
             </button>
             <button
               type="button"
@@ -590,6 +763,7 @@ function MemberRow({
       </div>
 
       <EditMemberDialog member={member} currentUserId={currentUserId} open={activeDialog === 'edit'} onClose={close} onSaved={onRefetch} />
+      <AdjustPointsDialog member={member} open={activeDialog === 'points'} onClose={close} onSaved={onRefetch} />
       <ResetPasswordDialog member={member} open={activeDialog === 'reset-password'} onClose={close} />
       <ResetPinDialog member={member} open={activeDialog === 'reset-pin'} onClose={close} onSaved={onRefetch} />
     </>

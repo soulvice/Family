@@ -137,6 +137,7 @@ export const FAMILY_MEMBERS_QUERY = `
         role
         points
         alias
+        immichPersonId
         user {
           id
           displayName
@@ -144,6 +145,7 @@ export const FAMILY_MEMBERS_QUERY = `
           avatarUrl
           accentColor
           pinSet
+          birthday
         }
       }
     }
@@ -158,6 +160,7 @@ export const CREATE_FAMILY_MEMBER_MUTATION = `
     $pin: String!
     $role: MemberRole
     $accentColor: String
+    $birthday: String
   ) {
     createFamilyMember(
       familyId: $familyId
@@ -166,6 +169,7 @@ export const CREATE_FAMILY_MEMBER_MUTATION = `
       pin: $pin
       role: $role
       accentColor: $accentColor
+      birthday: $birthday
     ) {
       id
       role
@@ -176,20 +180,22 @@ export const CREATE_FAMILY_MEMBER_MUTATION = `
         avatarUrl
         accentColor
         pinSet
+        birthday
       }
     }
   }
 `
 
 export const ADMIN_UPDATE_USER_MUTATION = `
-  mutation AdminUpdateUser($userId: ID!, $displayName: String, $email: String, $accentColor: String) {
-    adminUpdateUser(userId: $userId, displayName: $displayName, email: $email, accentColor: $accentColor) {
+  mutation AdminUpdateUser($userId: ID!, $displayName: String, $email: String, $accentColor: String, $birthday: String) {
+    adminUpdateUser(userId: $userId, displayName: $displayName, email: $email, accentColor: $accentColor, birthday: $birthday) {
       id
       displayName
       email
       avatarUrl
       accentColor
       pinSet
+      birthday
     }
   }
 `
@@ -293,7 +299,7 @@ export const MY_FAMILIES_QUERY = `
 `
 
 export const DASHBOARD_QUERY = `
-  query Dashboard($from: DateTime!, $to: DateTime!) {
+  query Dashboard {
     myFamilies {
       id
       name
@@ -301,14 +307,24 @@ export const DASHBOARD_QUERY = `
         id
         name
         color
-        events(from: $from, to: $to) {
+        owner {
+          id
+          displayName
+        }
+        events {
           id
           title
           start
           end
           allDay
+          recurrence
+          exceptions
           color
         }
+      }
+      members {
+        alias
+        user { id displayName avatarUrl accentColor birthday }
       }
       leaderboard {
         rank
@@ -370,7 +386,7 @@ export const ALL_FAMILY_CALENDARS_QUERY = `
       name
       members {
         alias
-        user { id }
+        user { id displayName avatarUrl accentColor birthday }
       }
       calendars {
         id
@@ -535,6 +551,60 @@ export const DELETE_OCCURRENCE_MUTATION = `
   }
 `
 
+export const FAMILY_CALENDARS_SETTINGS_QUERY = `
+  query FamilyCalendarsSettings($familyId: ID!) {
+    family(id: $familyId) {
+      id
+      name
+      members {
+        id
+        alias
+        user { id displayName accentColor }
+      }
+      calendars {
+        id
+        name
+        color
+        owner { id displayName accentColor }
+      }
+    }
+  }
+`
+
+export const CREATE_CALENDAR_MUTATION = `
+  mutation CreateCalendar($familyId: ID!, $name: String!, $color: String) {
+    createCalendar(familyId: $familyId, name: $name, color: $color) {
+      id
+      name
+      color
+      owner { id displayName accentColor }
+    }
+  }
+`
+
+export const UPDATE_CALENDAR_MUTATION = `
+  mutation UpdateCalendar($id: ID!, $name: String, $color: String) {
+    updateCalendar(id: $id, name: $name, color: $color) {
+      id
+      name
+      color
+      owner { id displayName accentColor }
+    }
+  }
+`
+
+export const DELETE_CALENDAR_MUTATION = `
+  mutation DeleteCalendar($id: ID!) {
+    deleteCalendar(id: $id)
+  }
+`
+
+export const CLEAR_CALENDAR_MUTATION = `
+  mutation ClearCalendar($id: ID!) {
+    clearCalendar(id: $id)
+  }
+`
+
 export const S3_CONFIG_QUERY = `
   query S3Config {
     s3Config {
@@ -564,6 +634,58 @@ export const TEST_S3_CONNECTION_MUTATION = `
     testS3Connection
   }
 `
+
+export const IMMICH_CONFIG_QUERY = `
+  query ImmichConfig {
+    immichConfig { url apiKeySet }
+  }
+`
+
+export const UPDATE_IMMICH_CONFIG_MUTATION = `
+  mutation UpdateImmichConfig($input: ImmichConfigInput!) {
+    updateImmichConfig(input: $input) { url apiKeySet }
+  }
+`
+
+export const IMMICH_ALBUMS_QUERY = `
+  query ImmichAlbums {
+    immichAlbums {
+      id albumName description albumThumbnailAssetId assetCount
+    }
+  }
+`
+
+export const IMMICH_ALBUM_QUERY = `
+  query ImmichAlbum($id: ID!) {
+    immichAlbum(id: $id) {
+      id albumName description albumThumbnailAssetId
+      assets { id originalFileName type }
+    }
+  }
+`
+
+export interface GqlImmichConfig {
+  url: string | null
+  apiKeySet: boolean
+}
+
+export interface GqlImmichAlbum {
+  id: string
+  albumName: string
+  description: string | null
+  albumThumbnailAssetId: string | null
+  assetCount: number
+}
+
+export interface GqlImmichAsset {
+  id: string
+  originalFileName: string
+  type: string
+}
+
+export interface GqlImmichAlbumDetail extends Omit<GqlImmichAlbum, 'assetCount'> {
+  assets: GqlImmichAsset[]
+}
 
 export interface GqlS3Config {
   endpoint: string | null
@@ -629,6 +751,7 @@ export interface GqlFamilyMemberWithUser {
   role: 'OWNER' | 'PARENT' | 'GUARDIAN' | 'CHILD'
   points: number
   alias: string | null
+  immichPersonId: string | null
   user: {
     id: string
     displayName: string
@@ -636,7 +759,15 @@ export interface GqlFamilyMemberWithUser {
     avatarUrl: string | null
     accentColor: string
     pinSet: boolean
+    birthday: string | null
   }
+}
+
+export interface GqlCalendarInfo {
+  id: string
+  name: string
+  color: string
+  owner: { id: string; displayName: string; accentColor: string } | null
 }
 
 export interface GqlPublicMember {
@@ -751,6 +882,8 @@ export interface GqlChoreDetail {
   description: string | null
   pointValue: number
   recurrence: string | null
+  isCore: boolean
+  isMulti: boolean
   createdAt: string
   assignments: GqlChoreAssignmentDetail[]
 }
@@ -796,6 +929,8 @@ export const FAMILY_CHORES_QUERY = `
         description
         pointValue
         recurrence
+        isCore
+        isMulti
         createdAt
         assignments {
           id
@@ -817,24 +952,63 @@ export const FAMILY_CHORES_QUERY = `
 `
 
 export const CREATE_CHORE_MUTATION = `
-  mutation CreateChore($familyId: ID!, $title: String!, $description: String, $pointValue: Int) {
-    createChore(familyId: $familyId, title: $title, description: $description, pointValue: $pointValue) {
+  mutation CreateChore($familyId: ID!, $title: String!, $description: String, $pointValue: Int, $isCore: Boolean, $isMulti: Boolean) {
+    createChore(familyId: $familyId, title: $title, description: $description, pointValue: $pointValue, isCore: $isCore, isMulti: $isMulti) {
       id
       title
       description
       pointValue
+      isCore
+      isMulti
       createdAt
     }
   }
 `
 
 export const UPDATE_CHORE_MUTATION = `
-  mutation UpdateChore($id: ID!, $title: String, $description: String, $pointValue: Int) {
-    updateChore(id: $id, title: $title, description: $description, pointValue: $pointValue) {
+  mutation UpdateChore($id: ID!, $title: String, $description: String, $pointValue: Int, $isCore: Boolean, $isMulti: Boolean) {
+    updateChore(id: $id, title: $title, description: $description, pointValue: $pointValue, isCore: $isCore, isMulti: $isMulti) {
       id
       title
       description
       pointValue
+      isCore
+      isMulti
+    }
+  }
+`
+
+export const CLEAR_COMPLETED_ASSIGNMENTS_MUTATION = `
+  mutation ClearCompletedAssignments($familyId: ID!) {
+    clearCompletedAssignments(familyId: $familyId)
+  }
+`
+
+export const REVOKE_CHORE_APPROVAL_MUTATION = `
+  mutation RevokeChoreApproval($assignmentId: ID!) {
+    revokeChoreApproval(assignmentId: $assignmentId) {
+      id
+      status
+      approvedAt
+      pointsAwarded
+    }
+  }
+`
+
+export const ADJUST_POINTS_MUTATION = `
+  mutation AdjustPoints($memberId: ID!, $delta: Int!) {
+    adjustPoints(memberId: $memberId, delta: $delta) {
+      id
+      points
+    }
+  }
+`
+
+export const RESET_POINTS_MUTATION = `
+  mutation ResetPoints($memberId: ID!) {
+    resetPoints(memberId: $memberId) {
+      id
+      points
     }
   }
 `
@@ -853,6 +1027,22 @@ export const ASSIGN_CHORE_MUTATION = `
       dueAt
       assignee { id displayName }
     }
+  }
+`
+
+export const REASSIGN_CHORE_MUTATION = `
+  mutation ReassignChore($assignmentId: ID!, $assigneeId: ID!) {
+    reassignChore(assignmentId: $assignmentId, assigneeId: $assigneeId) {
+      id
+      status
+      assignee { id displayName }
+    }
+  }
+`
+
+export const UNASSIGN_CHORE_MUTATION = `
+  mutation UnassignChore($assignmentId: ID!) {
+    unassignChore(assignmentId: $assignmentId)
   }
 `
 
@@ -885,3 +1075,30 @@ export const REJECT_CHORE_MUTATION = `
     }
   }
 `
+
+export const IMMICH_PEOPLE_QUERY = `
+  query ImmichPeople {
+    immichPeople { id name isHidden }
+  }
+`
+
+export const LINK_MEMBER_TO_IMMICH_MUTATION = `
+  mutation LinkMemberToImmich($memberId: ID!, $immichPersonId: String) {
+    linkMemberToImmich(memberId: $memberId, immichPersonId: $immichPersonId) {
+      id
+      immichPersonId
+    }
+  }
+`
+
+export const MEMBER_PHOTOS_QUERY = `
+  query MemberPhotos($memberId: ID!) {
+    memberPhotos(memberId: $memberId) { id originalFileName type }
+  }
+`
+
+export interface GqlImmichPerson {
+  id: string
+  name: string
+  isHidden: boolean
+}
