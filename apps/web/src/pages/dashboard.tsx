@@ -21,9 +21,11 @@ function BirthdayBanner({ members }: { members: BirthdayMemberRaw[] }) {
   const todayMo = today.getMonth() + 1
   const todayDy = today.getDate()
 
+  const todayYr = today.getFullYear()
   const celebrants = members.filter((m) => {
     if (!m.user.birthday) return false
-    const [, moStr, dyStr] = m.user.birthday.split('-')
+    const [yrStr, moStr, dyStr] = m.user.birthday.split('-')
+    if (parseInt(yrStr!, 10) > todayYr) return false
     return parseInt(moStr!, 10) === todayMo && parseInt(dyStr!, 10) === todayDy
   })
 

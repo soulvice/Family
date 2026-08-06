@@ -147,12 +147,13 @@ function generateBirthdayEvents(
 
   for (const m of members) {
     if (!m.user.birthday) continue
-    const [, moStr, dyStr] = m.user.birthday.split('-')
+    const [yrStr, moStr, dyStr] = m.user.birthday.split('-')
+    const birthYear = parseInt(yrStr!, 10)
     const mo = parseInt(moStr!, 10) - 1
     const dy = parseInt(dyStr!, 10)
     const name = m.alias ?? m.user.displayName
 
-    for (let yr = startYear; yr <= endYear; yr++) {
+    for (let yr = Math.max(startYear, birthYear); yr <= endYear; yr++) {
       const bday = new Date(yr, mo, dy)
       if (bday < viewStart || bday > viewEnd) continue
       const dateStr = format(bday, 'yyyy-MM-dd')
