@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { createBrowserRouter, Navigate, Outlet, useLocation } from 'react-router'
+import { createBrowserRouter, Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { logger } from '@/lib/logger'
 import { useAuth } from '@/contexts/auth-context'
 import { AppShell } from '@/components/layout/app-shell'
@@ -77,6 +77,7 @@ function AuthGate() {
 
 function GuestGate() {
   const { user, loading } = useAuth()
+  const [searchParams] = useSearchParams()
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center">
@@ -84,7 +85,7 @@ function GuestGate() {
       </div>
     )
   }
-  if (user) return <Navigate to="/" replace />
+  if (user) return <Navigate to={searchParams.get('next') ?? '/'} replace />
   return (
     <ToastProvider>
       <AnchoredToastProvider>
