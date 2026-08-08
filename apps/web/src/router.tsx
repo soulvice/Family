@@ -57,6 +57,7 @@ import { ImmichSettingsPage } from '@/pages/settings/immich'
 import { PhotosPage } from '@/pages/photos'
 import { MemberProfilePage } from '@/pages/member-profile'
 import { HealthPage } from '@/pages/health'
+import { FilesPage } from '@/pages/files'
 
 function AuthGate() {
   const { user, loading } = useAuth()
@@ -173,6 +174,7 @@ export const router = createBrowserRouter([
           { path: '/reminders', element: <RemindersPage /> },
           { path: '/photos', element: <PhotosPage /> },
           { path: '/health', element: <HealthPage /> },
+          { path: '/files', element: <FilesPage /> },
           { path: '/members/:memberId', element: <MemberProfilePage /> },
           {
             path: '/settings',
