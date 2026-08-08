@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { GraphQLError } from 'graphql'
-import { presignedPutUrl, presignedGetUrl, deleteObject, s3Key, getBucket } from '../../s3/index.js'
+import { presignedPutUrl, deleteObject, s3Key, getBucket } from '../../s3/index.js'
+import { signDownloadToken } from '../../auth/jwt.js'
 import type { Context } from '../../context.js'
 import type { DbUser, DbFile, DbFolder } from '@family/db'
 
@@ -91,7 +92,7 @@ export const fileResolvers = {
            ORDER BY created_at DESC`,
         )
         .all(familyId, folderId ?? null, folderId ?? null, user.id) as unknown as DbFile[]
-      return rows.map((f) => ({ ...f, downloadUrl: `/asset/file/${f.id}` }))
+      return rows
     },
 
     trashedFiles: (_: unknown, { familyId }: { familyId: string }, ctx: Context) => {
@@ -112,7 +113,7 @@ export const fileResolvers = {
           )
           .all(familyId, user.id) as unknown as DbFile[]
       }
-      return rows.map((f) => ({ ...f, downloadUrl: `/asset/file/${f.id}` }))
+      return rows
     },
   },
 
@@ -138,7 +139,7 @@ export const fileResolvers = {
            ORDER BY created_at DESC`,
         )
         .all(r.family_id, folderId, folderId, user?.id ?? '') as unknown as DbFile[]
-      return rows.map((f) => ({ ...f, downloadUrl: `/asset/file/${f.id}` }))
+      return rows
     },
   },
 
@@ -151,8 +152,8 @@ export const fileResolvers = {
     family: (r: DbFile, _: unknown, ctx: Context) =>
       ctx.db.prepare('SELECT * FROM families WHERE id = ?').get(r.family_id),
     createdAt: (r: DbFile) => r.created_at,
-    downloadUrl: (r: DbFile & { downloadUrl?: string }) =>
-      r.downloadUrl ?? `/asset/file/${r.id}`,
+    downloadUrl: (r: DbFile) =>
+      `/file/${r.id}/${encodeURIComponent(r.name)}`,
     expiresAt: (r: DbFile) => r.expires_at ?? null,
     deletedAt: (r: DbFile) => r.deleted_at ?? null,
     hasPassword: (r: DbFile) => !!r.password_hash,
@@ -203,7 +204,7 @@ export const fileResolvers = {
         .run(id, familyId, folderId ?? null, user.id, name, key, getBucket(), size, mimeType)
 
       const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      return { file: { ...file, downloadUrl: `/asset/file/${id}` }, uploadUrl: `/upload/${id}` }
+      return { file, uploadUrl: `/upload/${id}` }
     },
 
     deleteFile: async (_: unknown, { id }: { id: string }, ctx: Context) => {
@@ -252,7 +253,7 @@ export const fileResolvers = {
       }
       ctx.db.prepare("UPDATE files SET deleted_at = datetime('now') WHERE id = ?").run(id)
       const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      return { ...updated, downloadUrl: `/asset/file/${id}` }
+      return updated
     },
 
     restoreFile: (_: unknown, { id }: { id: string }, ctx: Context) => {
@@ -268,7 +269,7 @@ export const fileResolvers = {
         .prepare("UPDATE files SET deleted_at = NULL, expires_at = datetime('now', '+30 days') WHERE id = ?")
         .run(id)
       const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      return { ...updated, downloadUrl: `/asset/file/${id}` }
+      return updated
     },
 
     permanentDeleteFile: async (_: unknown, { id }: { id: string }, ctx: Context) => {
@@ -301,7 +302,7 @@ export const fileResolvers = {
         .prepare("UPDATE files SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
         .run(passwordHash, id)
       const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      return { ...updated, downloadUrl: `/asset/file/${id}` }
+      return updated
     },
 
     setFileRestriction: (_: unknown, { id, userId }: { id: string; userId?: string | null }, ctx: Context) => {
@@ -325,7 +326,7 @@ export const fileResolvers = {
         .prepare("UPDATE files SET restricted_to_user_id = ?, updated_at = datetime('now') WHERE id = ?")
         .run(userId ?? null, id)
       const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      return { ...updated, downloadUrl: `/asset/file/${id}` }
+      return updated
     },
 
     renameFile: (_: unknown, { id, name }: { id: string; name: string }, ctx: Context) => {
@@ -341,7 +342,7 @@ export const fileResolvers = {
         .prepare("UPDATE files SET name = ?, updated_at = datetime('now') WHERE id = ?")
         .run(name, id)
       const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      return { ...updated, downloadUrl: `/asset/file/${id}` }
+      return updated
     },
 
     moveFile: (_: unknown, { id, folderId }: { id: string; folderId?: string | null }, ctx: Context) => {
@@ -365,7 +366,7 @@ export const fileResolvers = {
         .prepare("UPDATE files SET folder_id = ?, updated_at = datetime('now') WHERE id = ?")
         .run(folderId ?? null, id)
       const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      return { ...updated, downloadUrl: `/asset/file/${id}` }
+      return updated
     },
 
     requestFileDownload: async (_: unknown, { id, password }: { id: string; password?: string | null }, ctx: Context) => {
@@ -392,7 +393,10 @@ export const fileResolvers = {
         throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
       }
 
-      return presignedGetUrl(file.s3_key, 900)
+      // Return an in-app URL. Password-protected files get a short-lived token so the
+      // GET /file route can serve them without a session (browser navigation doesn't carry Bearer).
+      const base = `/file/${file.id}/${encodeURIComponent(file.name)}`
+      return file.password_hash ? `${base}?tok=${signDownloadToken(file.id)}` : base
     },
   },
 }

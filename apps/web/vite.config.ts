@@ -24,6 +24,7 @@ export default defineConfig({
       '/immich': 'http://localhost:6767',
       '/upload': 'http://localhost:6767',
       '/logs': 'http://localhost:6767',
+      '/file': 'http://localhost:6767',
     },
   },
 })

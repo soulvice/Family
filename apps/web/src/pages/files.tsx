@@ -1019,7 +1019,6 @@ export function FilesPage() {
   const [, requestUpload] = useMutation(REQUEST_UPLOAD_MUTATION)
   const [, trashFile] = useMutation(TRASH_FILE_MUTATION)
   const [, deleteFolder] = useMutation(DELETE_FOLDER_MUTATION)
-  const [, requestDownload] = useMutation(REQUEST_FILE_DOWNLOAD_MUTATION)
 
   const folder = folderData?.folder as {
     id: string; name: string; createdAt: string
@@ -1158,18 +1157,16 @@ export function FilesPage() {
 
   // ─── File actions ────────────────────────────────────────────────────────────
 
-  async function handleDownload(file: GqlFile) {
+  function handleDownload(file: GqlFile) {
     if (file.hasPassword) {
       setDownloadPasswordFile(file)
       return
     }
-    const result = await requestDownload({ id: file.id })
-    if (result.error) {
-      toastManager.add({ title: result.error.graphQLErrors[0]?.message ?? 'Download failed' })
-    } else {
-      const url = result.data?.requestFileDownload as string
-      window.open(url, '_blank')
-    }
+    // downloadUrl is already an in-app route; the browser session cookie handles auth
+    const a = document.createElement('a')
+    a.href = file.downloadUrl
+    a.download = file.name
+    a.click()
   }
 
   async function handleTrash(id: string) {
@@ -1457,7 +1454,10 @@ export function FilesPage() {
           file={downloadPasswordFile}
           onClose={() => setDownloadPasswordFile(null)}
           onSuccess={(url) => {
-            window.open(url, '_blank')
+            const a = document.createElement('a')
+            a.href = url
+            a.download = downloadPasswordFile.name
+            a.click()
             setDownloadPasswordFile(null)
           }}
         />
