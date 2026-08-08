@@ -933,7 +933,7 @@ function MedicationTimeline({ medications, members, onDeleteLog }: {
                       <button
                         type="button"
                         onClick={() => onDeleteLog(entry.id)}
-                        className="opacity-0 group-hover:opacity-100 shrink-0 p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive transition-all"
+                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100 shrink-0 p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive transition-all"
                         title="Delete log entry"
                       >
                         <Trash2Icon className="size-3.5" />
