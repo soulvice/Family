@@ -2,7 +2,6 @@ import 'dotenv/config'
 import Fastify, { type FastifyRequest, type FastifyReply } from 'fastify'
 import cors from '@fastify/cors'
 import websocket from '@fastify/websocket'
-import pino from 'pino'
 import { createYoga } from 'graphql-yoga'
 import { makeServer as makeGqlWsServer } from 'graphql-ws'
 import { schema } from './graphql/schema.js'
@@ -14,7 +13,7 @@ import { registerLogRoutes } from './logs.js'
 import { db } from '@family/db'
 import type { DbFile } from '@family/db'
 import { reconfigureS3, deleteObject } from './s3/index.js'
-import { serverLogStream } from './logger.js'
+import { serverLogFile } from './logger.js'
 
 // Apply any S3 config overrides stored in the DB (set via admin settings UI).
 // Falls back to env vars (already loaded into the s3 module defaults) when no DB row exists.
@@ -34,19 +33,22 @@ import { serverLogStream } from './logger.js'
 const PORT = Number(process.env.PORT ?? 6767)
 const isDev = process.env.NODE_ENV !== 'production'
 
-// In dev: log to stdout (pretty) + file. In prod: file only.
-const fileLogger = pino({ level: isDev ? 'debug' : 'info' }, serverLogStream)
-const logger = isDev
-  ? pino(
-      { level: 'debug' },
-      pino.multistream([
-        { stream: pino.transport({ target: 'pino-pretty' }), level: 'debug' },
-        { stream: serverLogStream, level: 'info' },
-      ]),
-    )
-  : fileLogger
-
-const app = Fastify({ logger })
+const app = Fastify({
+  logger: {
+    level: isDev ? 'debug' : 'info',
+    transport: isDev
+      ? {
+          targets: [
+            { target: 'pino-pretty', level: 'debug', options: {} },
+            { target: 'pino/file', level: 'info', options: { destination: serverLogFile(), mkdir: true } },
+          ],
+        }
+      : {
+          target: 'pino/file',
+          options: { destination: serverLogFile(), mkdir: true },
+        },
+  },
+})
 
 await app.register(cors, { origin: true, credentials: true })
 await app.register(websocket)
