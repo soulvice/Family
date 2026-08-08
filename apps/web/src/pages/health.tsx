@@ -1,9 +1,9 @@
-import { useState, useCallback, useMemo, useRef } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useQuery, useMutation } from 'urql'
-import { format, parseISO, isToday, startOfDay, endOfDay } from 'date-fns'
+import { format, parseISO, isToday, isYesterday } from 'date-fns'
 import {
   PillIcon, PlusIcon, CameraIcon, Trash2Icon, PencilIcon,
-  ClockIcon, CheckCircle2Icon, AlertCircleIcon, ActivityIcon,
+  ClockIcon, AlertCircleIcon, ActivityIcon, CheckIcon,
   ChevronDownIcon, ChevronUpIcon, ScaleIcon, RulerIcon, ThermometerIcon,
   ScanBarcodeIcon,
 } from 'lucide-react'
@@ -26,6 +26,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { useAuth } from '@/contexts/auth-context'
 import { BarcodeScanner } from '@/components/barcode-scanner'
+import { cn } from '@/lib/utils'
 import {
   HEALTH_FAMILY_QUERY, FAMILY_MEDICATIONS_QUERY, MEMBER_HEALTH_METRICS_QUERY,
   CREATE_MEDICATION_MUTATION, UPDATE_MEDICATION_MUTATION, DELETE_MEDICATION_MUTATION,
@@ -38,14 +39,10 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_URL?.replace('/graphql', '') ?? ''
 
-function medicationPhotoUrl(med: GqlMedication): string | null {
-  return med.photoUrl ? `${API_BASE}${med.photoUrl}` : null
-}
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function nowIso() {
-  return new Date().toISOString().slice(0, 16) // "YYYY-MM-DDTHH:mm"
+  return new Date().toISOString().slice(0, 16)
 }
 
 function formatGivenAt(iso: string) {
@@ -64,8 +61,7 @@ function scheduleLabel(asgn: GqlMedicationAssignment) {
 
 function isDueToday(asgn: GqlMedicationAssignment): boolean {
   if (asgn.scheduleType !== 'SCHEDULED' || !asgn.scheduleTimes?.length) return false
-  const logsToday = asgn.logs.filter((l) => isToday(parseISO(l.givenAt)))
-  return logsToday.length < asgn.scheduleTimes.length
+  return asgn.logs.filter((l) => isToday(parseISO(l.givenAt))).length < asgn.scheduleTimes.length
 }
 
 function metricIcon(type: string) {
@@ -86,29 +82,21 @@ function defaultUnit(type: string) {
   return '°C'
 }
 
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type FamilyMember = { id: string; displayName: string; avatarUrl: string | null; accentColor: string; alias: string | null }
+
 // ─── Open Food Facts lookup ───────────────────────────────────────────────────
 
-interface OFFProduct {
-  product_name?: string
-  brands?: string
-  generic_name?: string
-}
-
-interface OFFSearchItem {
-  value: string
-  label: string
-  manufacturer: string
-  barcode: string
-}
+interface OFFProduct { product_name?: string; brands?: string; generic_name?: string }
+interface OFFSearchItem { value: string; label: string; manufacturer: string; barcode: string }
 
 async function lookupBarcode(barcode: string): Promise<OFFProduct | null> {
   try {
     const res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${barcode}.json`)
     const data = await res.json() as { status: number; product?: OFFProduct }
     return data.status === 1 ? (data.product ?? null) : null
-  } catch {
-    return null
-  }
+  } catch { return null }
 }
 
 async function searchProducts(query: string): Promise<OFFSearchItem[]> {
@@ -119,27 +107,14 @@ async function searchProducts(query: string): Promise<OFFSearchItem[]> {
     const data = await res.json() as { products?: Array<{ product_name?: string; brands?: string; code?: string }> }
     return (data.products ?? [])
       .filter((p) => p.product_name)
-      .map((p) => ({
-        value: p.code ?? p.product_name!,
-        label: p.product_name!,
-        manufacturer: p.brands ?? '',
-        barcode: p.code ?? '',
-      }))
-  } catch {
-    return []
-  }
+      .map((p) => ({ value: p.code ?? p.product_name!, label: p.product_name!, manufacturer: p.brands ?? '', barcode: p.code ?? '' }))
+  } catch { return [] }
 }
 
 // ─── Medication form dialog ───────────────────────────────────────────────────
 
-function MedicationFormDialog({
-  open, onClose, familyId, existing, onSaved,
-}: {
-  open: boolean
-  onClose: () => void
-  familyId: string
-  existing?: GqlMedication
-  onSaved: () => void
+function MedicationFormDialog({ open, onClose, familyId, existing, onSaved }: {
+  open: boolean; onClose: () => void; familyId: string; existing?: GqlMedication; onSaved: () => void
 }) {
   const [name, setName] = useState(existing?.name ?? '')
   const [description, setDescription] = useState(existing?.description ?? '')
@@ -153,15 +128,12 @@ function MedicationFormDialog({
   const [isSearching, setIsSearching] = useState(false)
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const justSelectedRef = useRef<string | null>(null)
-
   const [, createMedication] = useMutation(CREATE_MEDICATION_MUTATION)
   const [, updateMedication] = useMutation(UPDATE_MEDICATION_MUTATION)
   const [, requestPhotoUpload] = useMutation(REQUEST_MEDICATION_PHOTO_UPLOAD_MUTATION)
 
   async function handleBarcode(code: string) {
-    setScanning(false)
-    setBarcode(code)
-    setLookingUp(true)
+    setScanning(false); setBarcode(code); setLookingUp(true)
     const product = await lookupBarcode(code)
     setLookingUp(false)
     if (product) {
@@ -182,8 +154,7 @@ function MedicationFormDialog({
     setIsSearching(true)
     searchTimerRef.current = setTimeout(async () => {
       const results = await searchProducts(value)
-      setSearchResults(results)
-      setIsSearching(false)
+      setSearchResults(results); setIsSearching(false)
     }, 400)
   }
 
@@ -211,23 +182,14 @@ function MedicationFormDialog({
         if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Save failed' }); return }
         medId = res.data?.createMedication?.id
       }
-
       if (photoFile && medId) {
         const uploadRes = await requestPhotoUpload({ medicationId: medId, mimeType: photoFile.type })
         if (uploadRes.data?.requestMedicationPhotoUpload?.uploadUrl) {
-          await fetch(uploadRes.data.requestMedicationPhotoUpload.uploadUrl, {
-            method: 'PUT',
-            body: photoFile,
-            headers: { 'Content-Type': photoFile.type },
-          })
+          await fetch(uploadRes.data.requestMedicationPhotoUpload.uploadUrl, { method: 'PUT', body: photoFile, headers: { 'Content-Type': photoFile.type } })
         }
       }
-
-      onSaved()
-      onClose()
-    } finally {
-      setBusy(false)
-    }
+      onSaved(); onClose()
+    } finally { setBusy(false) }
   }
 
   return (
@@ -244,13 +206,7 @@ function MedicationFormDialog({
               <div className="flex flex-col gap-3">
                 <Field>
                   <FieldLabel>Name *</FieldLabel>
-                  <Combobox
-                    items={searchResults}
-                    filter={() => true}
-                    inputValue={name}
-                    onInputValueChange={handleNameInput}
-                    onValueChange={handleProductSelect}
-                  >
+                  <Combobox items={searchResults} filter={() => true} inputValue={name} onInputValueChange={handleNameInput} onValueChange={handleProductSelect}>
                     <ComboboxInput placeholder="Search or type medication name" showTrigger={false} />
                     <ComboboxPopup>
                       <ComboboxStatus>{isSearching ? 'Searching…' : null}</ComboboxStatus>
@@ -268,7 +224,7 @@ function MedicationFormDialog({
                 </Field>
                 <Field>
                   <FieldLabel>Description</FieldLabel>
-                  <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional notes about this medication" />
+                  <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional notes" />
                 </Field>
                 <Field>
                   <FieldLabel>Manufacturer</FieldLabel>
@@ -287,22 +243,12 @@ function MedicationFormDialog({
                 <Field>
                   <FieldLabel>Photo</FieldLabel>
                   <div className="flex items-center gap-2">
-                    {existing?.photoUrl && !photoFile && (
-                      <img src={`${API_BASE}${existing.photoUrl}`} alt="Current" className="size-12 rounded object-cover border" />
-                    )}
-                    {photoFile && (
-                      <img src={URL.createObjectURL(photoFile)} alt="Preview" className="size-12 rounded object-cover border" />
-                    )}
+                    {existing?.photoUrl && !photoFile && <img src={`${API_BASE}${existing.photoUrl}`} alt="Current" className="size-12 rounded object-cover border" />}
+                    {photoFile && <img src={URL.createObjectURL(photoFile)} alt="Preview" className="size-12 rounded object-cover border" />}
                     <Button type="button" variant="outline" size="sm" onClick={() => document.getElementById('med-photo-input')?.click()}>
                       <CameraIcon className="size-3.5" /> {existing?.photoUrl || photoFile ? 'Change photo' : 'Add photo'}
                     </Button>
-                    <input
-                      id="med-photo-input"
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
-                    />
+                    <input id="med-photo-input" type="file" accept="image/*" className="hidden" onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)} />
                   </div>
                 </Field>
               </div>
@@ -320,18 +266,9 @@ function MedicationFormDialog({
 
 // ─── Assign medication dialog ─────────────────────────────────────────────────
 
-type FamilyMember = { id: string; displayName: string; avatarUrl: string | null; accentColor: string; alias: string | null }
-
-function AssignMedicationDialog({
-  open, onClose, familyId, medication, members, existing, onSaved,
-}: {
-  open: boolean
-  onClose: () => void
-  familyId: string
-  medication: GqlMedication
-  members: FamilyMember[]
-  existing?: GqlMedicationAssignment
-  onSaved: () => void
+function AssignMedicationDialog({ open, onClose, familyId, medication, members, existing, onSaved }: {
+  open: boolean; onClose: () => void; familyId: string; medication: GqlMedication
+  members: FamilyMember[]; existing?: GqlMedicationAssignment; onSaved: () => void
 }) {
   const [memberId, setMemberId] = useState(existing?.member.id ?? '')
   const [dosageAmount, setDosageAmount] = useState(existing?.dosageAmount ?? '')
@@ -341,7 +278,6 @@ function AssignMedicationDialog({
   const [notes, setNotes] = useState(existing?.notes ?? '')
   const [active, setActive] = useState(existing?.active ?? true)
   const [busy, setBusy] = useState(false)
-
   const [, assignMedication] = useMutation(ASSIGN_MEDICATION_MUTATION)
   const [, updateAssignment] = useMutation(UPDATE_MEDICATION_ASSIGNMENT_MUTATION)
 
@@ -351,39 +287,16 @@ function AssignMedicationDialog({
     setBusy(true)
     try {
       const times = scheduleType === 'SCHEDULED' && scheduleTimes.trim()
-        ? scheduleTimes.split(',').map(s => s.trim()).filter(Boolean)
-        : undefined
-
+        ? scheduleTimes.split(',').map(s => s.trim()).filter(Boolean) : undefined
       if (existing) {
-        const res = await updateAssignment({
-          id: existing.id,
-          dosageAmount: dosageAmount.trim(),
-          scheduleType,
-          scheduleTimes: times,
-          scheduleDays: scheduleType === 'SCHEDULED' ? scheduleDays || 'daily' : undefined,
-          notes: notes || null,
-          active,
-        })
+        const res = await updateAssignment({ id: existing.id, dosageAmount: dosageAmount.trim(), scheduleType, scheduleTimes: times, scheduleDays: scheduleType === 'SCHEDULED' ? scheduleDays || 'daily' : undefined, notes: notes || null, active })
         if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Save failed' }); return }
       } else {
-        const res = await assignMedication({
-          medicationId: medication.id,
-          memberId,
-          familyId,
-          dosageAmount: dosageAmount.trim(),
-          scheduleType,
-          scheduleTimes: times,
-          scheduleDays: scheduleType === 'SCHEDULED' ? scheduleDays || 'daily' : undefined,
-          notes: notes || null,
-        })
+        const res = await assignMedication({ medicationId: medication.id, memberId, familyId, dosageAmount: dosageAmount.trim(), scheduleType, scheduleTimes: times, scheduleDays: scheduleType === 'SCHEDULED' ? scheduleDays || 'daily' : undefined, notes: notes || null })
         if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Save failed' }); return }
       }
-
-      onSaved()
-      onClose()
-    } finally {
-      setBusy(false)
-    }
+      onSaved(); onClose()
+    } finally { setBusy(false) }
   }
 
   return (
@@ -401,9 +314,7 @@ function AssignMedicationDialog({
                   <FieldLabel>Member *</FieldLabel>
                   <Select value={memberId} onValueChange={(v) => setMemberId(v ?? '')} items={members.map(m => ({ label: m.alias ?? m.displayName, value: m.id }))}>
                     <SelectTrigger><SelectValue placeholder="Select a member…" /></SelectTrigger>
-                    <SelectPopup>
-                      {members.map(m => <SelectItem key={m.id} value={m.id}>{m.alias ?? m.displayName}</SelectItem>)}
-                    </SelectPopup>
+                    <SelectPopup>{members.map(m => <SelectItem key={m.id} value={m.id}>{m.alias ?? m.displayName}</SelectItem>)}</SelectPopup>
                   </Select>
                 </Field>
               )}
@@ -462,81 +373,11 @@ function AssignMedicationDialog({
   )
 }
 
-// ─── Log dose dialog ──────────────────────────────────────────────────────────
-
-function LogDoseDialog({
-  open, onClose, assignment, onLogged,
-}: {
-  open: boolean
-  onClose: () => void
-  assignment: GqlMedicationAssignment
-  onLogged: () => void
-}) {
-  const [amount, setAmount] = useState(assignment.dosageAmount)
-  const [givenAt, setGivenAt] = useState(nowIso())
-  const [notes, setNotes] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [, logDose] = useMutation(LOG_MEDICATION_DOSE_MUTATION)
-
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    try {
-      const res = await logDose({ assignmentId: assignment.id, amount: amount.trim(), givenAt: new Date(givenAt).toISOString(), notes: notes || null })
-      if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
-      toastManager.add({ title: 'Dose logged.' })
-      onLogged()
-      onClose()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
-      <DialogPopup className="w-full max-w-sm">
-        <Form onSubmit={handleSave} className="contents">
-          <DialogHeader>
-            <DialogTitle>Log dose — {assignment.medication.name}</DialogTitle>
-            <DialogDescription className="sr-only">Record when a dose was given</DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <div className="flex flex-col gap-3">
-              <Field>
-                <FieldLabel>Amount given</FieldLabel>
-                <Input value={amount} onChange={(e) => setAmount(e.target.value)} required />
-              </Field>
-              <Field>
-                <FieldLabel>Date & time</FieldLabel>
-                <Input type="datetime-local" value={givenAt} onChange={(e) => setGivenAt(e.target.value)} required />
-              </Field>
-              <Field>
-                <FieldLabel>Notes</FieldLabel>
-                <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
-              </Field>
-            </div>
-          </DialogPanel>
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
-            <Button type="submit" loading={busy}>Log dose</Button>
-          </DialogFooter>
-        </Form>
-      </DialogPopup>
-    </Dialog>
-  )
-}
-
 // ─── Log metric dialog ────────────────────────────────────────────────────────
 
-function LogMetricDialog({
-  open, onClose, memberId, familyId, metricType, onLogged,
-}: {
-  open: boolean
-  onClose: () => void
-  memberId: string
-  familyId: string
-  metricType: 'WEIGHT' | 'HEIGHT' | 'TEMPERATURE'
-  onLogged: () => void
+function LogMetricDialog({ open, onClose, memberId, familyId, metricType, onLogged }: {
+  open: boolean; onClose: () => void; memberId: string; familyId: string
+  metricType: 'WEIGHT' | 'HEIGHT' | 'TEMPERATURE'; onLogged: () => void
 }) {
   const [value, setValue] = useState('')
   const [unit, setUnit] = useState(defaultUnit(metricType))
@@ -544,6 +385,7 @@ function LogMetricDialog({
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [, logMetric] = useMutation(LOG_HEALTH_METRIC_MUTATION)
+  const unitOptions: Record<string, string[]> = { WEIGHT: ['kg', 'lbs'], HEIGHT: ['cm', 'in'], TEMPERATURE: ['°C', '°F'] }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
@@ -551,25 +393,10 @@ function LogMetricDialog({
     if (isNaN(num)) return
     setBusy(true)
     try {
-      const res = await logMetric({
-        memberId, familyId, type: metricType,
-        value: num, unit,
-        measuredAt: new Date(measuredAt).toISOString(),
-        notes: notes || null,
-      })
+      const res = await logMetric({ memberId, familyId, type: metricType, value: num, unit, measuredAt: new Date(measuredAt).toISOString(), notes: notes || null })
       if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
-      toastManager.add({ title: `${metricLabel(metricType)} logged.` })
-      onLogged()
-      onClose()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const unitOptions: Record<string, string[]> = {
-    WEIGHT: ['kg', 'lbs'],
-    HEIGHT: ['cm', 'in'],
-    TEMPERATURE: ['°C', '°F'],
+      toastManager.add({ title: `${metricLabel(metricType)} logged.` }); onLogged(); onClose()
+    } finally { setBusy(false) }
   }
 
   return (
@@ -588,9 +415,7 @@ function LogMetricDialog({
                   <Input type="number" step="0.1" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0.0" required className="flex-1" />
                   <Select value={unit} onValueChange={(v) => setUnit(v ?? defaultUnit(metricType))} items={unitOptions[metricType].map(u => ({ label: u, value: u }))}>
                     <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
-                    <SelectPopup>
-                      {unitOptions[metricType].map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
-                    </SelectPopup>
+                    <SelectPopup>{unitOptions[metricType].map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}</SelectPopup>
                   </Select>
                 </div>
               </Field>
@@ -614,189 +439,197 @@ function LogMetricDialog({
   )
 }
 
-// ─── Member medication card ───────────────────────────────────────────────────
+// ─── Record dose dialog ───────────────────────────────────────────────────────
 
-function MemberMedicationSection({
-  member, assignments, familyId, medications, refetch,
-}: {
-  member: FamilyMember
-  assignments: GqlMedicationAssignment[]
-  familyId: string
-  medications: GqlMedication[]
-  refetch: () => void
+function RecordDoseDialog({ open, onClose, members, medications, onLogged }: {
+  open: boolean; onClose: () => void
+  members: FamilyMember[]; medications: GqlMedication[]; onLogged: () => void
 }) {
-  const [expanded, setExpanded] = useState(true)
-  const [loggingAssignment, setLoggingAssignment] = useState<GqlMedicationAssignment | null>(null)
-  const [editingAssignment, setEditingAssignment] = useState<GqlMedicationAssignment | null>(null)
-  const [addAssignOpen, setAddAssignOpen] = useState(false)
-  const [addAssignMed, setAddAssignMed] = useState<GqlMedication | null>(null)
+  const [memberId, setMemberId] = useState('')
+  const [assignmentId, setAssignmentId] = useState('')
+  const [amount, setAmount] = useState('')
+  const [givenAt, setGivenAt] = useState(nowIso())
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [, logDose] = useMutation(LOG_MEDICATION_DOSE_MUTATION)
 
-  const [, deleteAssignment] = useMutation(DELETE_MEDICATION_ASSIGNMENT_MUTATION)
-  const [, deleteLog] = useMutation(DELETE_MEDICATION_LOG_MUTATION)
-
-  const name = member.alias ?? member.displayName
-  const initials = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-  const dueCount = assignments.filter(a => a.active && isDueToday(a)).length
-
-  async function handleDeleteAssignment(id: string) {
-    if (!confirm('Remove this medication assignment?')) return
-    const res = await deleteAssignment({ id })
-    if (res.error) toastManager.add({ title: 'Failed to remove' })
-    else refetch()
+  function reset() {
+    setMemberId(''); setAssignmentId(''); setAmount('')
+    setGivenAt(nowIso()); setNotes('')
   }
 
-  async function handleDeleteLog(id: string) {
-    if (!confirm('Delete this log entry?')) return
-    const res = await deleteLog({ id })
-    if (res.error) toastManager.add({ title: 'Failed to delete' })
+  function handleClose() { reset(); onClose() }
+
+  const memberAssignments = useMemo(() =>
+    memberId ? medications.flatMap(m => m.assignments).filter(a => a.member.id === memberId && a.active) : []
+  , [memberId, medications])
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault()
+    if (!assignmentId || !amount.trim()) return
+    setBusy(true)
+    try {
+      const res = await logDose({ assignmentId, amount: amount.trim(), givenAt: new Date(givenAt).toISOString(), notes: notes || null })
+      if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
+      toastManager.add({ title: 'Dose recorded!' }); onLogged(); handleClose()
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose() }}>
+      <DialogPopup className="w-full max-w-sm">
+        <Form onSubmit={handleSave} className="contents">
+          <DialogHeader>
+            <DialogTitle>Record dose</DialogTitle>
+            <DialogDescription className="sr-only">Record a medication dose for a family member</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="flex flex-col gap-5">
+              {/* Step 1: member */}
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Who took it?</p>
+                <div className="grid grid-cols-5 gap-1">
+                  {members.map((member) => {
+                    const name = member.alias ?? member.displayName
+                    const firstName = name.split(' ')[0]!
+                    const inits = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+                    const isSelected = memberId === member.id
+                    return (
+                      <button
+                        key={member.id} type="button"
+                        onClick={() => { setMemberId(member.id); setAssignmentId(''); setAmount('') }}
+                        className="flex flex-col items-center gap-1 rounded-xl p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Avatar className="size-10 border-2 transition-all" style={{ borderColor: isSelected ? member.accentColor : 'transparent' }}>
+                          {member.avatarUrl && <AvatarImage src={member.avatarUrl} alt={name} />}
+                          <AvatarFallback className="text-xs font-semibold" style={{ backgroundColor: `${member.accentColor}22`, color: member.accentColor }}>{inits}</AvatarFallback>
+                        </Avatar>
+                        <span className={cn('text-[10px] font-medium leading-tight', isSelected ? 'text-foreground' : 'text-muted-foreground')}>{firstName}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Step 2: medication */}
+              {memberId && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Which medication?</p>
+                  {memberAssignments.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No active medications for this member.</p>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      {memberAssignments.map((asgn) => {
+                        const photo = asgn.medication.photoUrl ? `${API_BASE}${asgn.medication.photoUrl}` : null
+                        const isSelected = assignmentId === asgn.id
+                        return (
+                          <button
+                            key={asgn.id} type="button"
+                            onClick={() => { setAssignmentId(asgn.id); setAmount(asgn.dosageAmount) }}
+                            className={cn(
+                              'flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 transition-colors text-left',
+                              isSelected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/40',
+                            )}
+                          >
+                            {photo ? (
+                              <img src={photo} alt={asgn.medication.name} className="size-8 rounded object-cover shrink-0" />
+                            ) : (
+                              <div className="size-8 rounded bg-muted flex items-center justify-center shrink-0">
+                                <PillIcon className="size-4 text-muted-foreground/60" />
+                              </div>
+                            )}
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium truncate">{asgn.medication.name}</p>
+                              <p className="text-xs text-muted-foreground">{asgn.dosageAmount} · {scheduleLabel(asgn)}</p>
+                            </div>
+                            {isSelected && <CheckIcon className="size-4 text-primary shrink-0" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Step 3: details */}
+              {assignmentId && (
+                <div className="flex flex-col gap-3">
+                  <Field>
+                    <FieldLabel>Amount given</FieldLabel>
+                    <Input value={amount} onChange={(e) => setAmount(e.target.value)} required />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Date & time</FieldLabel>
+                    <Input type="datetime-local" value={givenAt} onChange={(e) => setGivenAt(e.target.value)} required />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Notes</FieldLabel>
+                    <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
+                  </Field>
+                </div>
+              )}
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
+            <Button type="submit" loading={busy} disabled={!assignmentId}>Record</Button>
+          </DialogFooter>
+        </Form>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+// ─── Medication library card ──────────────────────────────────────────────────
+
+function MedicationLibraryCard({ medication, members, familyId, refetch }: {
+  medication: GqlMedication; members: FamilyMember[]; familyId: string; refetch: () => void
+}) {
+  const [editOpen, setEditOpen] = useState(false)
+  const [assignOpen, setAssignOpen] = useState(false)
+  const [, deleteMedication] = useMutation(DELETE_MEDICATION_MUTATION)
+  const photo = medication.photoUrl ? `${API_BASE}${medication.photoUrl}` : null
+
+  async function handleDelete() {
+    if (!confirm(`Delete "${medication.name}"? This will also remove all assignments and logs.`)) return
+    const res = await deleteMedication({ id: medication.id })
+    if (res.error) toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Delete failed' })
     else refetch()
   }
 
   return (
     <>
-      {loggingAssignment && (
-        <LogDoseDialog
-          open
-          onClose={() => setLoggingAssignment(null)}
-          assignment={loggingAssignment}
-          onLogged={refetch}
-        />
-      )}
-      {editingAssignment && (
-        <AssignMedicationDialog
-          open
-          onClose={() => setEditingAssignment(null)}
-          familyId={familyId}
-          medication={medications.find(m => m.id === editingAssignment.medication.id)!}
-          members={[member]}
-          existing={editingAssignment}
-          onSaved={refetch}
-        />
-      )}
-      {addAssignOpen && addAssignMed && (
-        <AssignMedicationDialog
-          open
-          onClose={() => { setAddAssignOpen(false); setAddAssignMed(null) }}
-          familyId={familyId}
-          medication={addAssignMed}
-          members={[member]}
-          onSaved={refetch}
-        />
-      )}
-
-      <div className="rounded-xl border bg-card overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setExpanded(e => !e)}
-          className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors"
-        >
-          <Avatar className="size-7 shrink-0">
-            {member.avatarUrl && <AvatarImage src={member.avatarUrl} alt={name} />}
-            <AvatarFallback className="text-xs text-white font-bold" style={{ backgroundColor: member.accentColor }}>
-              {initials}
-            </AvatarFallback>
-          </Avatar>
-          <span className="font-semibold text-sm flex-1 text-left">{name}</span>
-          {dueCount > 0 && (
-            <Badge variant="destructive" className="text-xs">{dueCount} due today</Badge>
-          )}
-          <span className="text-xs text-muted-foreground">{assignments.length} med{assignments.length !== 1 ? 's' : ''}</span>
-          {expanded ? <ChevronUpIcon className="size-4 text-muted-foreground shrink-0" /> : <ChevronDownIcon className="size-4 text-muted-foreground shrink-0" />}
-        </button>
-
-        {expanded && (
-          <div className="border-t divide-y">
-            {assignments.length === 0 ? (
-              <p className="text-sm text-muted-foreground px-4 py-3">No medications assigned.</p>
-            ) : assignments.map((asgn) => {
-              const due = asgn.active && isDueToday(asgn)
-              const photo = asgn.medication.photoUrl ? `${API_BASE}${asgn.medication.photoUrl}` : null
-              const lastLog = asgn.logs[0]
-
-              return (
-                <div key={asgn.id} className={`px-4 py-3 flex gap-3 ${!asgn.active ? 'opacity-50' : ''}`}>
-                  {photo ? (
-                    <img src={photo} alt={asgn.medication.name} className="size-10 rounded-lg object-cover border shrink-0" />
-                  ) : (
-                    <div className="size-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                      <PillIcon className="size-5 text-muted-foreground" />
-                    </div>
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start gap-2">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate">{asgn.medication.name}</p>
-                        <p className="text-xs text-muted-foreground">{asgn.dosageAmount} · {scheduleLabel(asgn)}</p>
-                        {asgn.notes && <p className="text-xs text-muted-foreground italic">{asgn.notes}</p>}
-                        {lastLog && (
-                          <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
-                            <CheckCircle2Icon className="size-3 text-green-500" />
-                            Last: {formatGivenAt(lastLog.givenAt)} by {lastLog.loggedBy.displayName}
-                          </p>
-                        )}
-                        {due && (
-                          <p className="text-xs text-orange-600 dark:text-orange-400 flex items-center gap-1 mt-0.5">
-                            <AlertCircleIcon className="size-3" /> Due today
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <Button type="button" size="sm" variant="outline" className="text-xs h-7" onClick={() => setLoggingAssignment(asgn)}>
-                          <ClockIcon className="size-3" /> Log dose
-                        </Button>
-                        <Button type="button" size="icon-sm" variant="ghost" onClick={() => setEditingAssignment(asgn)}>
-                          <PencilIcon className="size-3.5" />
-                        </Button>
-                        <Button type="button" size="icon-sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => handleDeleteAssignment(asgn.id)}>
-                          <Trash2Icon className="size-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    {asgn.logs.length > 0 && (
-                      <details className="mt-2">
-                        <summary className="text-xs text-muted-foreground cursor-pointer select-none">
-                          Recent doses ({asgn.logs.length})
-                        </summary>
-                        <div className="mt-1 flex flex-col gap-1">
-                          {asgn.logs.map(log => (
-                            <div key={log.id} className="text-xs flex items-center gap-2 text-muted-foreground">
-                              <span className="shrink-0">{formatGivenAt(log.givenAt)}</span>
-                              <span>{log.amount}</span>
-                              <span>by {log.loggedBy.displayName}</span>
-                              {log.notes && <span className="italic">{log.notes}</span>}
-                              <button
-                                type="button"
-                                className="ml-auto text-destructive hover:text-destructive/80"
-                                onClick={() => handleDeleteLog(log.id)}
-                                title="Delete log entry"
-                              >
-                                <Trash2Icon className="size-3" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      </details>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-
-            <div className="px-4 py-2 flex flex-wrap gap-2">
-              {medications.map(med => {
-                const alreadyAssigned = assignments.some(a => a.medication.id === med.id && a.active)
-                if (alreadyAssigned) return null
-                return (
-                  <Button key={med.id} type="button" variant="outline" size="sm" className="text-xs h-7"
-                    onClick={() => { setAddAssignMed(med); setAddAssignOpen(true) }}>
-                    <PlusIcon className="size-3" /> {med.name}
-                  </Button>
-                )
-              })}
-            </div>
+      {editOpen && <MedicationFormDialog open familyId={familyId} existing={medication} onClose={() => setEditOpen(false)} onSaved={refetch} />}
+      {assignOpen && <AssignMedicationDialog open familyId={familyId} medication={medication} members={members} onClose={() => setAssignOpen(false)} onSaved={refetch} />}
+      <div className="rounded-xl border bg-card overflow-hidden flex flex-col">
+        {photo ? (
+          <img src={photo} alt={medication.name} className="w-full h-28 object-cover" />
+        ) : (
+          <div className="w-full h-28 bg-muted flex items-center justify-center">
+            <PillIcon className="size-10 text-muted-foreground/40" />
           </div>
         )}
+        <div className="p-3 flex-1 flex flex-col gap-1">
+          <p className="font-semibold text-sm">{medication.name}</p>
+          {medication.manufacturer && <p className="text-xs text-muted-foreground">{medication.manufacturer}</p>}
+          {medication.description && <p className="text-xs text-muted-foreground line-clamp-2">{medication.description}</p>}
+          <div className="flex flex-wrap gap-1 mt-1">
+            {medication.assignments.filter(a => a.active).map(a => (
+              <Badge key={a.id} variant="secondary" className="text-xs">{a.member.displayName}</Badge>
+            ))}
+          </div>
+        </div>
+        <div className="px-3 pb-3 flex gap-1.5">
+          <Button type="button" variant="outline" size="sm" className="flex-1 text-xs" onClick={() => setAssignOpen(true)}>
+            <PlusIcon className="size-3" /> Assign
+          </Button>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditOpen(true)}>
+            <PencilIcon className="size-3.5" />
+          </Button>
+          <Button type="button" variant="ghost" size="icon-sm" className="text-destructive hover:text-destructive" onClick={handleDelete}>
+            <Trash2Icon className="size-3.5" />
+          </Button>
+        </div>
       </div>
     </>
   )
@@ -804,34 +637,24 @@ function MemberMedicationSection({
 
 // ─── Biometrics section ───────────────────────────────────────────────────────
 
-function MemberBiometricsSection({
-  member, familyId,
-}: {
-  member: FamilyMember
-  familyId: string
-}) {
+function MemberBiometricsSection({ member, familyId }: { member: FamilyMember; familyId: string }) {
   const [logOpen, setLogOpen] = useState(false)
   const [logType, setLogType] = useState<'WEIGHT' | 'HEIGHT' | 'TEMPERATURE'>('WEIGHT')
   const [expanded, setExpanded] = useState(false)
-
   const [{ data, fetching }, refetch] = useQuery({
     query: MEMBER_HEALTH_METRICS_QUERY,
     variables: { memberId: member.id, familyId, limit: 20 },
     pause: !expanded,
   })
-
   const [, deleteMetric] = useMutation(DELETE_HEALTH_METRIC_MUTATION)
-
   const metrics: GqlHealthMetric[] = data?.memberHealthMetrics ?? []
-
   const byType = useMemo(() => {
     const m: Record<string, GqlHealthMetric[]> = { WEIGHT: [], HEIGHT: [], TEMPERATURE: [] }
     for (const metric of metrics) m[metric.type]?.push(metric)
     return m
   }, [metrics])
-
   const name = member.alias ?? member.displayName
-  const initials = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+  const inits = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
 
   async function handleDelete(id: string) {
     if (!confirm('Delete this measurement?')) return
@@ -843,32 +666,17 @@ function MemberBiometricsSection({
   return (
     <>
       {logOpen && (
-        <LogMetricDialog
-          open
-          onClose={() => setLogOpen(false)}
-          memberId={member.id}
-          familyId={familyId}
-          metricType={logType}
-          onLogged={() => refetch({ requestPolicy: 'network-only' })}
-        />
+        <LogMetricDialog open onClose={() => setLogOpen(false)} memberId={member.id} familyId={familyId} metricType={logType} onLogged={() => refetch({ requestPolicy: 'network-only' })} />
       )}
-
       <div className="rounded-xl border bg-card overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setExpanded(e => !e)}
-          className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors"
-        >
+        <button type="button" onClick={() => setExpanded(e => !e)} className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors">
           <Avatar className="size-7 shrink-0">
             {member.avatarUrl && <AvatarImage src={member.avatarUrl} alt={name} />}
-            <AvatarFallback className="text-xs text-white font-bold" style={{ backgroundColor: member.accentColor }}>
-              {initials}
-            </AvatarFallback>
+            <AvatarFallback className="text-xs text-white font-bold" style={{ backgroundColor: member.accentColor }}>{inits}</AvatarFallback>
           </Avatar>
           <span className="font-semibold text-sm flex-1 text-left">{name}</span>
           {expanded ? <ChevronUpIcon className="size-4 text-muted-foreground shrink-0" /> : <ChevronDownIcon className="size-4 text-muted-foreground shrink-0" />}
         </button>
-
         {expanded && (
           <div className="border-t p-4 flex flex-col gap-4">
             <div className="flex gap-2 flex-wrap">
@@ -881,12 +689,8 @@ function MemberBiometricsSection({
                 )
               })}
             </div>
-
             {fetching ? (
-              <div className="flex flex-col gap-2">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-16 w-full" />
-              </div>
+              <div className="flex flex-col gap-2"><Skeleton className="h-4 w-32" /><Skeleton className="h-16 w-full" /></div>
             ) : metrics.length === 0 ? (
               <p className="text-sm text-muted-foreground">No measurements recorded yet.</p>
             ) : (
@@ -911,9 +715,7 @@ function MemberBiometricsSection({
                               <span className="shrink-0">{format(parseISO(m.measuredAt), 'MMM d')}</span>
                               <span className="font-medium text-foreground">{m.value}{m.unit}</span>
                               <span>by {m.loggedBy.displayName}</span>
-                              <button type="button" className="ml-auto text-destructive" onClick={() => handleDelete(m.id)}>
-                                <Trash2Icon className="size-3" />
-                              </button>
+                              <button type="button" className="ml-auto text-destructive" onClick={() => handleDelete(m.id)}><Trash2Icon className="size-3" /></button>
                             </div>
                           ))}
                         </div>
@@ -930,74 +732,174 @@ function MemberBiometricsSection({
   )
 }
 
-// ─── Medication library card ──────────────────────────────────────────────────
+// ─── Timeline ─────────────────────────────────────────────────────────────────
 
-function MedicationLibraryCard({
-  medication, members, familyId, refetch,
-}: {
-  medication: GqlMedication
-  members: FamilyMember[]
-  familyId: string
-  refetch: () => void
+interface TEntry {
+  id: string
+  givenAt: string
+  amount: string
+  notes: string | null
+  loggedBy: GqlMedicationLog['loggedBy']
+  medication: { id: string; name: string; photoUrl: string | null }
+  member: FamilyMember
+}
+
+const PAGE_SIZE = 20
+
+function MedicationTimeline({ medications, members, onDeleteLog }: {
+  medications: GqlMedication[]; members: FamilyMember[]; onDeleteLog: (id: string) => void
 }) {
-  const [editOpen, setEditOpen] = useState(false)
-  const [assignOpen, setAssignOpen] = useState(false)
-  const [, deleteMedication] = useMutation(DELETE_MEDICATION_MUTATION)
-  const photo = medicationPhotoUrl(medication)
+  const memberMap = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
 
-  async function handleDelete() {
-    if (!confirm(`Delete "${medication.name}"? This will also remove all assignments and logs.`)) return
-    const res = await deleteMedication({ id: medication.id })
-    if (res.error) toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Delete failed' })
-    else refetch()
+  const allEntries = useMemo<TEntry[]>(() => {
+    const entries: TEntry[] = []
+    for (const med of medications) {
+      for (const asgn of med.assignments) {
+        const member = memberMap.get(asgn.member.id)
+        if (!member) continue
+        for (const log of asgn.logs) {
+          entries.push({
+            id: log.id, givenAt: log.givenAt, amount: log.amount,
+            notes: log.notes, loggedBy: log.loggedBy,
+            medication: { id: med.id, name: med.name, photoUrl: med.photoUrl },
+            member,
+          })
+        }
+      }
+    }
+    entries.sort((a, b) => new Date(b.givenAt).getTime() - new Date(a.givenAt).getTime())
+    return entries
+  }, [medications, memberMap])
+
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const loaderRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE)
+  }, [allEntries.length])
+
+  useEffect(() => {
+    const el = loaderRef.current
+    if (!el) return
+    const observer = new IntersectionObserver(
+      ([entry]) => { if (entry?.isIntersecting) setVisibleCount(c => Math.min(c + PAGE_SIZE, allEntries.length)) },
+      { rootMargin: '150px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [allEntries.length])
+
+  const visible = allEntries.slice(0, visibleCount)
+
+  const groups = useMemo(() => {
+    const result: Array<{ label: string; entries: TEntry[] }> = []
+    for (const entry of visible) {
+      const d = parseISO(entry.givenAt)
+      const label = isToday(d) ? 'Today' : isYesterday(d) ? 'Yesterday' : format(d, 'MMMM d, yyyy')
+      const last = result[result.length - 1]
+      if (last?.label === label) last.entries.push(entry)
+      else result.push({ label, entries: [entry] })
+    }
+    return result
+  }, [visible])
+
+  if (allEntries.length === 0) {
+    return (
+      <Empty className="py-16">
+        <PillIcon className="size-10 text-muted-foreground/30" />
+        <EmptyDescription>No doses recorded yet. Press "Record dose" to get started.</EmptyDescription>
+      </Empty>
+    )
   }
 
   return (
-    <>
-      {editOpen && (
-        <MedicationFormDialog open familyId={familyId} existing={medication} onClose={() => setEditOpen(false)} onSaved={refetch} />
-      )}
-      {assignOpen && (
-        <AssignMedicationDialog open familyId={familyId} medication={medication} members={members} onClose={() => setAssignOpen(false)} onSaved={refetch} />
-      )}
-      <div className="rounded-xl border bg-card overflow-hidden flex flex-col">
-        {photo ? (
-          <img src={photo} alt={medication.name} className="w-full h-28 object-cover" />
-        ) : (
-          <div className="w-full h-28 bg-muted flex items-center justify-center">
-            <PillIcon className="size-10 text-muted-foreground/40" />
+    <div>
+      {groups.map((group, gi) => (
+        <div key={group.label}>
+          {/* Date header */}
+          <div className={cn('flex items-center gap-3 mb-4', gi > 0 && 'mt-8')}>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">{group.label}</span>
+            <div className="flex-1 h-px bg-border" />
           </div>
-        )}
-        <div className="p-3 flex-1 flex flex-col gap-1">
-          <p className="font-semibold text-sm">{medication.name}</p>
-          {medication.manufacturer && <p className="text-xs text-muted-foreground">{medication.manufacturer}</p>}
-          {medication.barcode && <p className="text-xs text-muted-foreground font-mono">{medication.barcode}</p>}
-          {medication.description && <p className="text-xs text-muted-foreground line-clamp-2">{medication.description}</p>}
-          <div className="flex flex-wrap gap-1 mt-1">
-            {medication.assignments.filter(a => a.active).map(a => (
-              <Badge key={a.id} variant="secondary" className="text-xs">
-                {a.member.displayName}
-              </Badge>
-            ))}
+
+          {/* Entries */}
+          <div className="relative pl-8">
+            {/* Vertical line */}
+            <div className="absolute left-[11px] top-0 bottom-0 w-px bg-border" />
+
+            <div className="flex flex-col gap-3">
+              {group.entries.map((entry) => {
+                const memberInitials = (entry.member.alias ?? entry.member.displayName).split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+                const photo = entry.medication.photoUrl ? `${API_BASE}${entry.medication.photoUrl}` : null
+                const memberName = entry.member.alias ?? entry.member.displayName
+
+                return (
+                  <div key={entry.id} className="relative">
+                    {/* Node */}
+                    <div className="absolute -left-8 top-3.5 size-[22px] rounded-full bg-background border-2 border-border flex items-center justify-center z-10">
+                      <PillIcon className="size-3 text-muted-foreground" />
+                    </div>
+
+                    {/* Card */}
+                    <div className="group flex items-start gap-3 rounded-xl border bg-card px-3 py-3 hover:bg-muted/20 transition-colors">
+                      {photo ? (
+                        <img src={photo} alt={entry.medication.name} className="size-10 rounded-lg object-cover border shrink-0" />
+                      ) : (
+                        <div className="size-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                          <PillIcon className="size-5 text-muted-foreground/40" />
+                        </div>
+                      )}
+
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold">{entry.medication.name}</p>
+                        <p className="text-xs text-muted-foreground">{entry.amount}</p>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1.5">
+                          <div className="flex items-center gap-1">
+                            <Avatar className="size-4 shrink-0">
+                              {entry.member.avatarUrl && <AvatarImage src={entry.member.avatarUrl} alt={memberName} />}
+                              <AvatarFallback className="text-[8px] font-semibold" style={{ backgroundColor: `${entry.member.accentColor}22`, color: entry.member.accentColor }}>
+                                {memberInitials}
+                              </AvatarFallback>
+                            </Avatar>
+                            <span className="text-xs text-muted-foreground">{memberName}</span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <ClockIcon className="size-3 text-muted-foreground/60" />
+                            <span className="text-xs text-muted-foreground">{formatGivenAt(entry.givenAt)}</span>
+                          </div>
+                          {entry.loggedBy.displayName !== memberName && (
+                            <span className="text-xs text-muted-foreground/60">by {entry.loggedBy.displayName}</span>
+                          )}
+                        </div>
+                        {entry.notes && <p className="text-xs text-muted-foreground italic mt-1">{entry.notes}</p>}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onDeleteLog(entry.id)}
+                        className="opacity-0 group-hover:opacity-100 shrink-0 p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive transition-all"
+                        title="Delete log entry"
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
-        <div className="px-3 pb-3 flex gap-1.5">
-          <Button type="button" variant="outline" size="sm" className="flex-1 text-xs" onClick={() => setAssignOpen(true)}>
-            <PlusIcon className="size-3" /> Assign
-          </Button>
-          <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditOpen(true)}>
-            <PencilIcon className="size-3.5" />
-          </Button>
-          <Button type="button" variant="ghost" size="icon-sm" className="text-destructive hover:text-destructive" onClick={handleDelete}>
-            <Trash2Icon className="size-3.5" />
-          </Button>
-        </div>
-      </div>
-    </>
+      ))}
+
+      <div ref={loaderRef} className="h-1 mt-6" />
+      {visibleCount >= allEntries.length && allEntries.length > PAGE_SIZE && (
+        <p className="text-center text-xs text-muted-foreground py-4">All {allEntries.length} entries shown</p>
+      )}
+    </div>
   )
 }
 
-// ─── Main page ────────────────────────────────────────────────────────────────
+// ─── Page ─────────────────────────────────────────────────────────────────────
 
 export function HealthPage() {
   const { user } = useAuth()
@@ -1007,55 +909,42 @@ export function HealthPage() {
   const isPrivileged = role === 'OWNER' || role === 'PARENT' || role === 'GUARDIAN'
 
   const [{ data: familyData }] = useQuery({
-    query: HEALTH_FAMILY_QUERY,
-    variables: { familyId },
+    query: HEALTH_FAMILY_QUERY, variables: { familyId },
     pause: !familyId || !isPrivileged,
   })
 
   const [{ data, fetching }, refetch] = useQuery({
-    query: FAMILY_MEDICATIONS_QUERY,
-    variables: { familyId },
+    query: FAMILY_MEDICATIONS_QUERY, variables: { familyId },
     pause: !familyId || !isPrivileged,
   })
 
   const [addMedOpen, setAddMedOpen] = useState(false)
-
+  const [recordDoseOpen, setRecordDoseOpen] = useState(false)
   const doRefetch = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch])
 
   const medications: GqlMedication[] = data?.familyMedications ?? []
 
-  // All family members from the family query
-  const members = useMemo<FamilyMember[]>(() => {
-    return (familyData?.family?.members ?? []).map((m: any) => ({
-      id: m.user.id,
-      displayName: m.user.displayName,
-      avatarUrl: m.user.avatarUrl,
-      accentColor: m.user.accentColor,
-      alias: m.alias,
+  const members = useMemo<FamilyMember[]>(() =>
+    (familyData?.family?.members ?? []).map((m: any) => ({
+      id: m.user.id, displayName: m.user.displayName,
+      avatarUrl: m.user.avatarUrl, accentColor: m.user.accentColor, alias: m.alias,
     }))
-  }, [familyData])
+  , [familyData])
 
-  // Per-member assignments map
-  const assignmentsByMember = useMemo(() => {
-    const map = new Map<string, GqlMedicationAssignment[]>()
-    for (const med of medications) {
-      for (const asgn of med.assignments) {
-        const existing = map.get(asgn.member.id) ?? []
-        map.set(asgn.member.id, [...existing, asgn])
-      }
-    }
-    return map
-  }, [medications])
+  const [, deleteLog] = useMutation(DELETE_MEDICATION_LOG_MUTATION)
 
   const totalDue = useMemo(() => {
     let count = 0
-    for (const med of medications) {
-      for (const asgn of med.assignments) {
-        if (asgn.active && isDueToday(asgn)) count++
-      }
-    }
+    for (const med of medications) for (const asgn of med.assignments) if (asgn.active && isDueToday(asgn)) count++
     return count
   }, [medications])
+
+  async function handleDeleteLog(id: string) {
+    if (!confirm('Delete this log entry?')) return
+    const res = await deleteLog({ id })
+    if (res.error) toastManager.add({ title: 'Failed to delete' })
+    else doRefetch()
+  }
 
   if (!familyId) return null
 
@@ -1069,95 +958,94 @@ export function HealthPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 max-w-4xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <ActivityIcon className="size-6 text-primary" /> Health
-          </h1>
-          {totalDue > 0 && (
-            <p className="text-sm text-orange-600 dark:text-orange-400 flex items-center gap-1.5 mt-1">
-              <AlertCircleIcon className="size-4" />
-              {totalDue} scheduled dose{totalDue !== 1 ? 's' : ''} due today
-            </p>
-          )}
+    <div className="flex flex-col gap-4 max-w-3xl">
+      <Tabs defaultValue="timeline">
+        {/* Tab bar + Record dose always visible */}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <TabsList>
+            <TabsTrigger value="timeline">
+              <ClockIcon className="size-3.5" /> Timeline
+            </TabsTrigger>
+            <TabsTrigger value="medications">
+              <PillIcon className="size-3.5" /> Medications
+            </TabsTrigger>
+            <TabsTrigger value="biometrics">
+              <ActivityIcon className="size-3.5" /> Biometrics
+            </TabsTrigger>
+          </TabsList>
+          <Button type="button" size="sm" onClick={() => setRecordDoseOpen(true)}>
+            <PlusIcon className="size-4" /> Record dose
+          </Button>
         </div>
-      </div>
 
-      <Tabs defaultValue="medications">
-        <TabsList>
-          <TabsTrigger value="medications">
-            <PillIcon className="size-4" /> Medications
-          </TabsTrigger>
-          <TabsTrigger value="biometrics">
-            <ActivityIcon className="size-4" /> Biometrics
-          </TabsTrigger>
-        </TabsList>
-
-        {/* ── Medications tab ── */}
-        <TabsContent value="medications" className="flex flex-col gap-6 mt-4">
-          {/* Library */}
-          <section>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-semibold">Medication library</h2>
-              <Button type="button" size="sm" onClick={() => setAddMedOpen(true)}>
-                <PlusIcon className="size-4" /> Add medication
-              </Button>
+        {/* Timeline */}
+        <TabsContent value="timeline" className="mt-4">
+          {totalDue > 0 && (
+            <div className="flex items-center gap-2 rounded-xl border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/20 px-3 py-2 mb-4 text-sm text-orange-700 dark:text-orange-300">
+              <AlertCircleIcon className="size-4 shrink-0" />
+              {totalDue} scheduled dose{totalDue !== 1 ? 's' : ''} due today
             </div>
-
-            {addMedOpen && (
-              <MedicationFormDialog open familyId={familyId} onClose={() => setAddMedOpen(false)} onSaved={doRefetch} />
-            )}
-
-            {fetching ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-48 rounded-xl" />)}
-              </div>
-            ) : medications.length === 0 ? (
-              <Empty>
-                <PillIcon className="size-10 text-muted-foreground/40" />
-                <EmptyDescription>No medications yet. Add one to get started.</EmptyDescription>
-              </Empty>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {medications.map(med => (
-                  <MedicationLibraryCard key={med.id} medication={med} members={members} familyId={familyId} refetch={doRefetch} />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Per-member sections */}
-          {members.length > 0 && (
-            <section>
-              <h2 className="text-base font-semibold mb-3">By member</h2>
-              <div className="flex flex-col gap-3">
-                {members.map(member => (
-                  <MemberMedicationSection
-                    key={member.id}
-                    member={member}
-                    assignments={assignmentsByMember.get(member.id) ?? []}
-                    familyId={familyId}
-                    medications={medications}
-                    refetch={doRefetch}
-                  />
-                ))}
-              </div>
-            </section>
+          )}
+          {fetching && !data ? (
+            <div className="flex flex-col gap-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="relative pl-8">
+                  <div className="absolute left-[11px] top-0 bottom-0 w-px bg-border" />
+                  <Skeleton className="h-[72px] w-full rounded-xl" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <MedicationTimeline medications={medications} members={members} onDeleteLog={handleDeleteLog} />
           )}
         </TabsContent>
 
-        {/* ── Biometrics tab ── */}
-        <TabsContent value="biometrics" className="flex flex-col gap-4 mt-4">
+        {/* Medications library */}
+        <TabsContent value="medications" className="mt-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Library</span>
+            <Button type="button" size="sm" onClick={() => setAddMedOpen(true)}>
+              <PlusIcon className="size-4" /> Add medication
+            </Button>
+          </div>
+          {fetching && !data ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-48 rounded-xl" />)}
+            </div>
+          ) : medications.length === 0 ? (
+            <Empty>
+              <PillIcon className="size-10 text-muted-foreground/40" />
+              <EmptyDescription>No medications yet. Add one to get started.</EmptyDescription>
+            </Empty>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {medications.map(med => (
+                <MedicationLibraryCard key={med.id} medication={med} members={members} familyId={familyId} refetch={doRefetch} />
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Biometrics */}
+        <TabsContent value="biometrics" className="mt-4 flex flex-col gap-4">
           {members.length === 0 ? (
             <Skeleton className="h-24 w-full rounded-xl" />
           ) : (
-            members.map(member => (
-              <MemberBiometricsSection key={member.id} member={member} familyId={familyId} />
-            ))
+            members.map(member => <MemberBiometricsSection key={member.id} member={member} familyId={familyId} />)
           )}
         </TabsContent>
       </Tabs>
+
+      {addMedOpen && (
+        <MedicationFormDialog open familyId={familyId} onClose={() => setAddMedOpen(false)} onSaved={doRefetch} />
+      )}
+      <RecordDoseDialog
+        open={recordDoseOpen}
+        onClose={() => setRecordDoseOpen(false)}
+        members={members}
+        medications={medications}
+        onLogged={doRefetch}
+      />
     </div>
   )
 }
