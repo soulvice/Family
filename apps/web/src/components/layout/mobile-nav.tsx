@@ -11,7 +11,7 @@ import {
   UsersIcon,
   ActivityIcon,
   SettingsIcon,
-  MoreHorizontalIcon,
+  Grid2x2Icon,
   LogOutIcon,
 } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -56,50 +56,34 @@ export function MobileNav() {
 
   return (
     <>
-      {/*
-       * Fixed bottom nav bar. position:fixed + bottom:0 anchors to the CSS
-       * viewport bottom. padding-bottom with a DIRECT env() call (not via a
-       * CSS custom property) extends the nav's background into the home-
-       * indicator safe area so there is no gap. The 4rem (h-16) inner div
-       * holds the icon row; the padding-bottom is purely visual extension.
-       *
-       * env() is used directly here — NOT through a CSS var — because
-       * CSS custom properties re-evaluate env() lazily at the use site, which
-       * can return 0 for fixed elements on some iOS WebKit versions.
-       */}
       <nav
         className="fixed inset-x-0 bottom-0 z-50 md:hidden bg-sidebar border-t border-border"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         aria-label="Main navigation"
       >
-        <div className="flex h-16 items-center">
+        <div className="flex h-18">
           {PRIMARY.map(({ label, href, icon: Icon }) => {
             const active = isActive(href, location.pathname)
             return (
               <Link
                 key={href}
                 to={href}
-                className="flex flex-1 flex-col items-center justify-center gap-0.5 h-full"
+                className={cn(
+                  'group flex flex-1 flex-col items-center justify-center gap-1 pt-1',
+                  'border-t-2 transition-colors duration-150',
+                  active ? 'border-primary' : 'border-transparent',
+                )}
                 aria-current={active ? 'page' : undefined}
               >
-                <div className={cn(
-                  'flex items-center justify-center w-14 h-7 rounded-full',
-                  'transition-[background-color] duration-200 ease-out',
-                  active ? 'bg-primary/10' : 'bg-transparent',
-                )}>
-                  <Icon
-                    className={cn(
-                      'size-[1.125rem] shrink-0',
-                      'transition-[color] duration-200 ease-out',
-                      active ? 'text-primary' : 'text-muted-foreground',
-                    )}
-                    style={{ strokeWidth: active ? 2.5 : 1.75 }}
-                    aria-hidden
-                  />
-                </div>
+                <Icon
+                  className={cn(
+                    'size-5 shrink-0 transition-colors duration-150',
+                    active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground',
+                  )}
+                  aria-hidden
+                />
                 <span className={cn(
-                  'text-[10px] font-medium transition-colors duration-200',
-                  active ? 'text-primary' : 'text-muted-foreground',
+                  'text-[10px] font-medium transition-colors duration-150',
+                  active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground',
                 )}>
                   {label}
                 </span>
@@ -111,28 +95,24 @@ export function MobileNav() {
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="flex flex-1 flex-col items-center justify-center gap-0.5 h-full"
+            className={cn(
+              'group flex flex-1 flex-col items-center justify-center gap-1 pt-1',
+              'border-t-2 transition-colors duration-150',
+              moreActive ? 'border-primary' : 'border-transparent',
+            )}
             aria-label="More options"
             aria-expanded={drawerOpen}
           >
-            <div className={cn(
-              'flex items-center justify-center w-14 h-7 rounded-full',
-              'transition-[background-color] duration-200 ease-out',
-              moreActive ? 'bg-primary/10' : 'bg-transparent',
-            )}>
-              <MoreHorizontalIcon
-                className={cn(
-                  'size-[1.125rem] shrink-0',
-                  'transition-[color] duration-200 ease-out',
-                  moreActive ? 'text-primary' : 'text-muted-foreground',
-                )}
-                style={{ strokeWidth: moreActive ? 2.5 : 1.75 }}
-                aria-hidden
-              />
-            </div>
+            <Grid2x2Icon
+              className={cn(
+                'size-5 shrink-0 transition-colors duration-150',
+                moreActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground',
+              )}
+              aria-hidden
+            />
             <span className={cn(
-              'text-[10px] font-medium transition-colors duration-200',
-              moreActive ? 'text-primary' : 'text-muted-foreground',
+              'text-[10px] font-medium transition-colors duration-150',
+              moreActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground',
             )}>
               More
             </span>
@@ -140,10 +120,6 @@ export function MobileNav() {
         </div>
       </nav>
 
-      {/*
-       * Drawer uses @base-ui/react/drawer — renders in a portal so it is never
-       * clipped by any overflow:hidden ancestor of the nav bar.
-       */}
       <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} position="bottom">
         <DrawerPopup showBar showCloseButton={false}>
           <div className="px-5 pb-3 pt-1">
