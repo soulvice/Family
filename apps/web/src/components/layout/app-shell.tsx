@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { ToastProvider, AnchoredToastProvider } from '@/components/ui/toast'
@@ -40,6 +41,32 @@ export function AppShell() {
   // Tablet (800–1024 px) starts with the sidebar collapsed to icons; desktop starts expanded.
   const defaultOpen = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
 
+  useEffect(() => {
+    // CSS custom properties containing env() are lazy — the env() call is
+    // re-evaluated at the element that uses var(), not at :root where we defined
+    // the variable. On iOS standalone, env() inside position:fixed returns 0.
+    // Fix: measure via a position:absolute element (in-flow, not fixed) and
+    // write the resolved pixel value back so fixed elements get a literal number.
+    function measureSafeAreas() {
+      const el = document.createElement('div')
+      el.style.cssText = [
+        'position:absolute', 'top:0', 'left:0', 'width:0', 'height:0',
+        'visibility:hidden', 'pointer-events:none',
+        'padding-top:env(safe-area-inset-top,0px)',
+        'padding-bottom:env(safe-area-inset-bottom,0px)',
+      ].join(';')
+      document.documentElement.appendChild(el)
+      const cs = getComputedStyle(el)
+      document.documentElement.style.setProperty('--safe-area-top', cs.paddingTop)
+      document.documentElement.style.setProperty('--safe-area-bottom', cs.paddingBottom)
+      el.remove()
+    }
+
+    measureSafeAreas()
+    window.visualViewport?.addEventListener('resize', measureSafeAreas)
+    return () => window.visualViewport?.removeEventListener('resize', measureSafeAreas)
+  }, [])
+
   return (
     <ToastProvider>
       <AnchoredToastProvider>
@@ -47,7 +74,10 @@ export function AppShell() {
           <AppSidebar />
           <SidebarInset className="min-w-0 overflow-x-hidden">
 
-            <header className="flex shrink-0 items-end border-b bg-sidebar px-4 md:bg-transparent">
+            <header
+              className="flex shrink-0 items-end border-b bg-sidebar px-4 md:bg-transparent"
+              style={{ paddingTop: 'var(--safe-area-top)' }}
+            >
               <div className="flex h-12 w-full items-center gap-2">
                 <SidebarTrigger className="hidden md:flex" />
                 <span className="font-semibold text-sm md:hidden">{pageTitle}</span>
@@ -78,7 +108,7 @@ export function AppShell() {
              */}
             <main
               className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 sm:pt-6 md:pb-6"
-              style={{ overscrollBehavior: 'contain', paddingBottom: 'calc(64px + 1rem)' }}
+              style={{ overscrollBehavior: 'contain', paddingBottom: 'calc(64px + var(--safe-area-bottom) + 1rem)' }}
             >
               <Outlet />
             </main>

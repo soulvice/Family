@@ -384,8 +384,8 @@ export function LoginPage() {
     <div
       className="relative flex min-h-dvh flex-col items-center justify-center px-6"
       style={{
-        paddingTop: 'calc(env(safe-area-inset-top) + 1.5rem)',
-        paddingBottom: 'calc(env(safe-area-inset-bottom) + 1.5rem)',
+        paddingTop: 'calc(var(--safe-area-top) + 1.5rem)',
+        paddingBottom: 'calc(var(--safe-area-bottom) + 1.5rem)',
       }}
     >
       {/* Backgrounds use fixed so they cover the full physical screen including
