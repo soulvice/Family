@@ -279,3 +279,40 @@ CREATE INDEX IF NOT EXISTS idx_med_assignments_member      ON medication_assignm
 CREATE INDEX IF NOT EXISTS idx_med_assignments_medication  ON medication_assignments(medication_id);
 CREATE INDEX IF NOT EXISTS idx_med_logs_assignment         ON medication_logs(assignment_id, given_at);
 CREATE INDEX IF NOT EXISTS idx_health_metrics_member_type  ON health_metrics(member_id, type, measured_at);
+
+-- File short links (members-only sharing)
+CREATE TABLE IF NOT EXISTS file_links (
+  id          TEXT PRIMARY KEY,
+  file_id     TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  created_by  TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_file_links_file ON file_links(file_id);
+
+-- Ad-hoc medication dose logs (no assignment required)
+CREATE TABLE IF NOT EXISTS ad_hoc_dose_logs (
+  id             TEXT PRIMARY KEY,
+  medication_id  TEXT NOT NULL REFERENCES medications(id) ON DELETE CASCADE,
+  member_id      TEXT REFERENCES users(id),
+  logged_by      TEXT NOT NULL REFERENCES users(id),
+  amount         TEXT NOT NULL,
+  given_at       TEXT NOT NULL,
+  notes          TEXT,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ad_hoc_dose_logs_med ON ad_hoc_dose_logs(medication_id, given_at);
+
+-- Intake logs: water and coffee
+CREATE TABLE IF NOT EXISTS intake_logs (
+  id          TEXT PRIMARY KEY,
+  family_id   TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  logged_by   TEXT NOT NULL REFERENCES users(id),
+  member_id   TEXT REFERENCES users(id),
+  type        TEXT NOT NULL CHECK (type IN ('WATER','COFFEE')),
+  amount_ml   REAL NOT NULL,
+  logged_at   TEXT NOT NULL,
+  notes       TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_intake_logs_family_type ON intake_logs(family_id, type, logged_at);

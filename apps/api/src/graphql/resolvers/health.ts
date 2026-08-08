@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql'
 import type { Context } from '../../context.js'
-import type { DbUser, DbMedication, DbMedicationAssignment, DbMedicationLog, DbHealthMetric } from '@family/db'
+import type { DbUser, DbMedication, DbMedicationAssignment, DbMedicationLog, DbHealthMetric, DbAdHocDoseLog, DbIntakeLog } from '@family/db'
 import { presignedPutUrl, getBucket, s3Key } from '../../s3/index.js'
 
 function requireAuth(ctx: Context): DbUser {
@@ -28,8 +28,36 @@ export const healthResolvers = {
       ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(r.created_by),
     assignments: (r: DbMedication, _: unknown, ctx: Context) =>
       ctx.db.prepare('SELECT * FROM medication_assignments WHERE medication_id = ?').all(r.id),
+    adHocLogs: (r: DbMedication, { limit }: { limit?: number }, ctx: Context) => {
+      const q = limit
+        ? 'SELECT * FROM ad_hoc_dose_logs WHERE medication_id = ? ORDER BY given_at DESC LIMIT ?'
+        : 'SELECT * FROM ad_hoc_dose_logs WHERE medication_id = ? ORDER BY given_at DESC'
+      return limit ? ctx.db.prepare(q).all(r.id, limit) : ctx.db.prepare(q).all(r.id)
+    },
     createdAt: (r: DbMedication) => r.created_at,
     updatedAt: (r: DbMedication) => r.updated_at,
+  },
+
+  AdHocDoseLog: {
+    medication: (r: DbAdHocDoseLog, _: unknown, ctx: Context) =>
+      ctx.db.prepare('SELECT * FROM medications WHERE id = ?').get(r.medication_id),
+    member: (r: DbAdHocDoseLog, _: unknown, ctx: Context) =>
+      r.member_id ? ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(r.member_id) : null,
+    loggedBy: (r: DbAdHocDoseLog, _: unknown, ctx: Context) =>
+      ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(r.logged_by),
+    givenAt: (r: DbAdHocDoseLog) => r.given_at,
+    createdAt: (r: DbAdHocDoseLog) => r.created_at,
+  },
+
+  IntakeLog: {
+    familyId: (r: DbIntakeLog) => r.family_id,
+    amountMl: (r: DbIntakeLog) => r.amount_ml,
+    loggedAt: (r: DbIntakeLog) => r.logged_at,
+    member: (r: DbIntakeLog, _: unknown, ctx: Context) =>
+      r.member_id ? ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(r.member_id) : null,
+    loggedBy: (r: DbIntakeLog, _: unknown, ctx: Context) =>
+      ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(r.logged_by),
+    createdAt: (r: DbIntakeLog) => r.created_at,
   },
 
   MedicationAssignment: {
@@ -99,6 +127,28 @@ export const healthResolvers = {
       return limit
         ? ctx.db.prepare(q).all(memberId, familyId, limit)
         : ctx.db.prepare(q).all(memberId, familyId)
+    },
+
+    familyIntakeLogs: (
+      _: unknown,
+      { familyId, type, date, limit }: { familyId: string; type: string; date?: string; limit?: number },
+      ctx: Context,
+    ) => {
+      requireFamilyRole(ctx, familyId, PRIVILEGED)
+      if (date) {
+        const q = limit
+          ? "SELECT * FROM intake_logs WHERE family_id = ? AND type = ? AND date(logged_at) = ? ORDER BY logged_at DESC LIMIT ?"
+          : "SELECT * FROM intake_logs WHERE family_id = ? AND type = ? AND date(logged_at) = ? ORDER BY logged_at DESC"
+        return limit
+          ? ctx.db.prepare(q).all(familyId, type, date, limit)
+          : ctx.db.prepare(q).all(familyId, type, date)
+      }
+      const q = limit
+        ? 'SELECT * FROM intake_logs WHERE family_id = ? AND type = ? ORDER BY logged_at DESC LIMIT ?'
+        : 'SELECT * FROM intake_logs WHERE family_id = ? AND type = ? ORDER BY logged_at DESC'
+      return limit
+        ? ctx.db.prepare(q).all(familyId, type, limit)
+        : ctx.db.prepare(q).all(familyId, type)
     },
   },
 
@@ -273,6 +323,57 @@ export const healthResolvers = {
       if (!metric) throw new GraphQLError('Metric not found')
       requireFamilyRole(ctx, metric.family_id, PRIVILEGED)
       ctx.db.prepare('DELETE FROM health_metrics WHERE id = ?').run(id)
+      return true
+    },
+
+    logAdHocDose: (
+      _: unknown,
+      { medicationId, memberId, amount, givenAt, notes }: {
+        medicationId: string; memberId?: string; amount: string; givenAt: string; notes?: string
+      },
+      ctx: Context,
+    ) => {
+      const user = requireAuth(ctx)
+      const med = ctx.db.prepare('SELECT * FROM medications WHERE id = ?').get(medicationId) as unknown as DbMedication | null
+      if (!med) throw new GraphQLError('Medication not found')
+      requireFamilyRole(ctx, med.family_id, PRIVILEGED)
+      const id = crypto.randomUUID()
+      ctx.db
+        .prepare('INSERT INTO ad_hoc_dose_logs (id, medication_id, member_id, logged_by, amount, given_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(id, medicationId, memberId ?? null, user.id, amount, givenAt, notes ?? null)
+      return ctx.db.prepare('SELECT * FROM ad_hoc_dose_logs WHERE id = ?').get(id)
+    },
+
+    deleteAdHocDoseLog: (_: unknown, { id }: { id: string }, ctx: Context) => {
+      const log = ctx.db.prepare('SELECT * FROM ad_hoc_dose_logs WHERE id = ?').get(id) as unknown as DbAdHocDoseLog | null
+      if (!log) throw new GraphQLError('Log entry not found')
+      const med = ctx.db.prepare('SELECT * FROM medications WHERE id = ?').get(log.medication_id) as unknown as DbMedication
+      requireFamilyRole(ctx, med.family_id, PRIVILEGED)
+      ctx.db.prepare('DELETE FROM ad_hoc_dose_logs WHERE id = ?').run(id)
+      return true
+    },
+
+    logIntake: (
+      _: unknown,
+      { familyId, type, amountMl, loggedAt, memberId, notes }: {
+        familyId: string; type: string; amountMl: number; loggedAt: string; memberId?: string; notes?: string
+      },
+      ctx: Context,
+    ) => {
+      const user = requireAuth(ctx)
+      requireFamilyRole(ctx, familyId, PRIVILEGED)
+      const id = crypto.randomUUID()
+      ctx.db
+        .prepare('INSERT INTO intake_logs (id, family_id, logged_by, member_id, type, amount_ml, logged_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, familyId, user.id, memberId ?? null, type, amountMl, loggedAt, notes ?? null)
+      return ctx.db.prepare('SELECT * FROM intake_logs WHERE id = ?').get(id)
+    },
+
+    deleteIntakeLog: (_: unknown, { id }: { id: string }, ctx: Context) => {
+      const log = ctx.db.prepare('SELECT * FROM intake_logs WHERE id = ?').get(id) as unknown as DbIntakeLog | null
+      if (!log) throw new GraphQLError('Log entry not found')
+      requireFamilyRole(ctx, log.family_id, PRIVILEGED)
+      ctx.db.prepare('DELETE FROM intake_logs WHERE id = ?').run(id)
       return true
     },
   },

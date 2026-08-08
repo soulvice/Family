@@ -1152,6 +1152,29 @@ export interface GqlImmichPerson {
 
 // ─── Health types ─────────────────────────────────────────────────────────────
 
+export interface GqlAdHocDoseLog {
+  id: string
+  medication: { id: string; name: string; photoUrl: string | null }
+  member: { id: string; displayName: string } | null
+  loggedBy: { id: string; displayName: string }
+  amount: string
+  givenAt: string
+  notes: string | null
+  createdAt: string
+}
+
+export interface GqlIntakeLog {
+  id: string
+  familyId: string
+  type: 'WATER' | 'COFFEE'
+  amountMl: number
+  loggedAt: string
+  member: { id: string; displayName: string } | null
+  loggedBy: { id: string; displayName: string }
+  notes: string | null
+  createdAt: string
+}
+
 export interface GqlMedicationLog {
   id: string
   assignmentId: string
@@ -1186,6 +1209,7 @@ export interface GqlMedication {
   photoUrl: string | null
   createdBy: { id: string; displayName: string }
   assignments: GqlMedicationAssignment[]
+  adHocLogs: GqlAdHocDoseLog[]
   createdAt: string
   updatedAt: string
 }
@@ -1240,6 +1264,9 @@ export const FAMILY_MEDICATIONS_QUERY = `
       createdBy { id displayName }
       assignments {
         ${MEDICATION_ASSIGNMENT_FRAGMENT}
+      }
+      adHocLogs(limit: 10) {
+        id medication { id name photoUrl } member { id displayName } loggedBy { id displayName } amount givenAt notes createdAt
       }
       createdAt updatedAt
     }
@@ -1341,7 +1368,51 @@ export const DELETE_HEALTH_METRIC_MUTATION = `
   }
 `
 
+export const LOG_AD_HOC_DOSE_MUTATION = `
+  mutation LogAdHocDose($medicationId: ID!, $memberId: ID, $amount: String!, $givenAt: DateTime!, $notes: String) {
+    logAdHocDose(medicationId: $medicationId, memberId: $memberId, amount: $amount, givenAt: $givenAt, notes: $notes) {
+      id medication { id name photoUrl } member { id displayName } loggedBy { id displayName } amount givenAt notes createdAt
+    }
+  }
+`
+
+export const DELETE_AD_HOC_DOSE_MUTATION = `
+  mutation DeleteAdHocDoseLog($id: ID!) {
+    deleteAdHocDoseLog(id: $id)
+  }
+`
+
+export const FAMILY_INTAKE_LOGS_QUERY = `
+  query FamilyIntakeLogs($familyId: ID!, $type: IntakeType!, $date: String, $limit: Int) {
+    familyIntakeLogs(familyId: $familyId, type: $type, date: $date, limit: $limit) {
+      id familyId type amountMl loggedAt member { id displayName } loggedBy { id displayName } notes createdAt
+    }
+  }
+`
+
+export const LOG_INTAKE_MUTATION = `
+  mutation LogIntake($familyId: ID!, $type: IntakeType!, $amountMl: Float!, $loggedAt: DateTime!, $memberId: ID, $notes: String) {
+    logIntake(familyId: $familyId, type: $type, amountMl: $amountMl, loggedAt: $loggedAt, memberId: $memberId, notes: $notes) {
+      id familyId type amountMl loggedAt member { id displayName } loggedBy { id displayName } notes createdAt
+    }
+  }
+`
+
+export const DELETE_INTAKE_LOG_MUTATION = `
+  mutation DeleteIntakeLog($id: ID!) {
+    deleteIntakeLog(id: $id)
+  }
+`
+
 // ─── File storage types ────────────────────────────────────────────────────────
+
+export interface GqlFileLink {
+  id: string
+  url: string
+  createdAt: string
+  expiresAt: string | null
+  createdBy: { id: string; displayName: string; avatarUrl: string | null }
+}
 
 export interface GqlFile {
   id: string
@@ -1356,6 +1427,7 @@ export interface GqlFile {
   uploadedBy: { id: string; displayName: string; avatarUrl: string | null }
   folder: { id: string; name: string } | null
   restrictedToMember: { id: string; displayName: string; avatarUrl: string | null; accentColor: string | null } | null
+  links: GqlFileLink[]
 }
 
 export interface GqlFolderChild {
@@ -1378,6 +1450,7 @@ const FILE_FIELDS = `
   uploadedBy { id displayName avatarUrl }
   folder { id name }
   restrictedToMember { id displayName avatarUrl accentColor }
+  links { id url createdAt expiresAt createdBy { id displayName avatarUrl } }
 `
 
 export const FOLDER_QUERY = `
@@ -1465,5 +1538,19 @@ export const MOVE_FILE_MUTATION = `
 export const REQUEST_FILE_DOWNLOAD_MUTATION = `
   mutation RequestFileDownload($id: ID!, $password: String) {
     requestFileDownload(id: $id, password: $password)
+  }
+`
+
+export const CREATE_FILE_LINK_MUTATION = `
+  mutation CreateFileLink($fileId: ID!, $expiresIn: Int) {
+    createFileLink(fileId: $fileId, expiresIn: $expiresIn) {
+      id url createdAt expiresAt createdBy { id displayName avatarUrl }
+    }
+  }
+`
+
+export const DELETE_FILE_LINK_MUTATION = `
+  mutation DeleteFileLink($id: ID!) {
+    deleteFileLink(id: $id)
   }
 `

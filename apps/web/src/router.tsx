@@ -60,6 +60,7 @@ import { PhotosPage } from '@/pages/photos'
 import { MemberProfilePage } from '@/pages/member-profile'
 import { HealthPage } from '@/pages/health'
 import { FilesPage } from '@/pages/files'
+import { SharePage } from '@/pages/share'
 
 function AuthGate() {
   const { user, loading } = useAuth()
@@ -140,6 +141,8 @@ function OnboardingGate() {
 }
 
 export const router = createBrowserRouter([
+  // Public routes — no auth required
+  { path: '/share/:shortId', element: <SharePage />, errorElement: <RouteErrorBoundary /> },
   {
     element: <GuestGate />,
     errorElement: <RouteErrorBoundary />,

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeftIcon, Delete } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -363,6 +363,7 @@ function EmailPasswordForm({ onSuccess }: { onSuccess: () => void }) {
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [members, setMembers] = useState<GqlPublicMember[] | null>(null)
   const [selected, setSelected] = useState<GqlPublicMember | null>(null)
   const [showEmail, setShowEmail] = useState(false)
@@ -375,7 +376,8 @@ export function LoginPage() {
   }, [])
 
   function handleSuccess() {
-    navigate('/', { replace: true })
+    const next = searchParams.get('next')
+    navigate(next ?? '/', { replace: true })
   }
 
   const showPicker = members !== null && members.length > 0 && !showEmail

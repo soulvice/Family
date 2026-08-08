@@ -64,6 +64,30 @@ export async function registerAssetRoutes(app: FastifyInstance) {
     })
   })
 
+  // ─── Short link route ───────────────────────────────────────────────────────
+  // Members-only short links: /f/:shortId
+  // Unauthenticated visitors are redirected to a React landing page that prompts login.
+  app.get<{ Params: { shortId: string } }>('/f/:shortId', async (request, reply) => {
+    const caller = authUser(request)
+    if (!caller) return reply.redirect(`/share/${request.params.shortId}`)
+
+    const link = db
+      .prepare("SELECT * FROM file_links WHERE id = ? AND (expires_at IS NULL OR expires_at > datetime('now'))")
+      .get(request.params.shortId) as { file_id: string } | null
+    if (!link) return reply.status(404).send({ error: 'Link not found or expired' })
+
+    const file = db.prepare('SELECT * FROM files WHERE id = ? AND deleted_at IS NULL').get(link.file_id) as unknown as DbFile | null
+    if (!file) return reply.status(404).send({ error: 'Not found' })
+
+    const member = db.prepare('SELECT role FROM family_members WHERE family_id = ? AND user_id = ?').get(file.family_id, caller.id)
+    if (!member) return reply.status(403).send({ error: 'Forbidden' })
+
+    const filename = encodeURIComponent(file.name)
+    reply.header('Content-Disposition', `attachment; filename="${filename}"; filename*=UTF-8''${filename}`)
+    reply.header('Cache-Control', 'private, max-age=3600')
+    return sendAsset(reply, file.s3_key)
+  })
+
   // ─── File serve route ───────────────────────────────────────────────────────
   // URL format: /file/:fileId/<filename>  (filename is cosmetic — fileId drives lookup)
   // Auth: session (Bearer / cookie) OR short-lived download token (?tok=<jwt>)

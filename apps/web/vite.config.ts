@@ -25,6 +25,7 @@ export default defineConfig({
       '/upload': 'http://localhost:6767',
       '/logs': 'http://localhost:6767',
       '/file': 'http://localhost:6767',
+      '/f': 'http://localhost:6767',
     },
   },
 })

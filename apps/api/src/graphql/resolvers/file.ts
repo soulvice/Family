@@ -3,7 +3,7 @@ import { GraphQLError } from 'graphql'
 import { presignedPutUrl, deleteObject, s3Key, getBucket } from '../../s3/index.js'
 import { signDownloadToken } from '../../auth/jwt.js'
 import type { Context } from '../../context.js'
-import type { DbUser, DbFile, DbFolder } from '@family/db'
+import type { DbUser, DbFile, DbFolder, DbFileLink } from '@family/db'
 
 function requireAuth(ctx: Context): DbUser {
   if (!ctx.user) throw new GraphQLError('Unauthorized', { extensions: { code: 'UNAUTHORIZED' } })
@@ -161,6 +161,10 @@ export const fileResolvers = {
       if (!r.restricted_to_user_id) return null
       return ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(r.restricted_to_user_id) ?? null
     },
+    links: (r: DbFile, _: unknown, ctx: Context) =>
+      ctx.db
+        .prepare("SELECT * FROM file_links WHERE file_id = ? AND (expires_at IS NULL OR expires_at > datetime('now')) ORDER BY created_at DESC")
+        .all(r.id),
   },
 
   Mutation: {
@@ -398,5 +402,39 @@ export const fileResolvers = {
       const base = `/file/${file.id}/${encodeURIComponent(file.name)}`
       return file.password_hash ? `${base}?tok=${signDownloadToken(file.id)}` : base
     },
+
+    createFileLink: (_: unknown, { fileId, expiresIn }: { fileId: string; expiresIn?: number | null }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(fileId) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found')
+      requireFamilyMember(ctx, file.family_id)
+
+      const id = Buffer.from(crypto.getRandomValues(new Uint8Array(6))).toString('base64url')
+      const expiresAt = expiresIn != null
+        ? new Date(Date.now() + expiresIn * 3600_000).toISOString()
+        : null
+      ctx.db.prepare(
+        'INSERT INTO file_links (id, file_id, created_by, expires_at) VALUES (?, ?, ?, ?)',
+      ).run(id, fileId, user.id, expiresAt)
+      return ctx.db.prepare('SELECT * FROM file_links WHERE id = ?').get(id)
+    },
+
+    deleteFileLink: (_: unknown, { id }: { id: string }, ctx: Context) => {
+      requireAuth(ctx)
+      const link = ctx.db.prepare('SELECT * FROM file_links WHERE id = ?').get(id) as unknown as DbFileLink | null
+      if (!link) throw new GraphQLError('Link not found')
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(link.file_id) as unknown as DbFile | null
+      if (file) requireFamilyMember(ctx, file.family_id)
+      ctx.db.prepare('DELETE FROM file_links WHERE id = ?').run(id)
+      return true
+    },
+  },
+
+  FileLink: {
+    createdAt: (r: DbFileLink) => r.created_at,
+    expiresAt: (r: DbFileLink) => r.expires_at ?? null,
+    url: (r: DbFileLink) => `/f/${r.id}`,
+    createdBy: (r: DbFileLink, _: unknown, ctx: Context) =>
+      ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(r.created_by),
   },
 }

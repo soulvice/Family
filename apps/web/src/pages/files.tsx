@@ -6,6 +6,7 @@ import {
   MusicIcon, FileCodeIcon, FileArchiveIcon, MoreHorizontalIcon, UploadIcon,
   LayoutGridIcon, ListIcon, Trash2Icon, LockIcon, EyeOffIcon, DownloadIcon,
   PencilIcon, MoveIcon, ShieldIcon, RotateCcwIcon, ArrowLeftIcon, UserIcon,
+  LinkIcon, CopyIcon, CheckIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -35,7 +36,8 @@ import {
   PERMANENT_DELETE_FILE_MUTATION, CREATE_FOLDER_MUTATION, DELETE_FOLDER_MUTATION,
   SET_FILE_PASSWORD_MUTATION, SET_FILE_RESTRICTION_MUTATION,
   RENAME_FILE_MUTATION, MOVE_FILE_MUTATION, REQUEST_FILE_DOWNLOAD_MUTATION,
-  type GqlFile, type GqlFolderChild,
+  CREATE_FILE_LINK_MUTATION, DELETE_FILE_LINK_MUTATION,
+  type GqlFile, type GqlFolderChild, type GqlFileLink,
 } from '@/lib/gql'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -552,12 +554,140 @@ function CreateFolderDialog({
 
 // ─── File three-dot menu ──────────────────────────────────────────────────────
 
+// ─── Share link dialog ────────────────────────────────────────────────────────
+
+const EXPIRY_OPTIONS = [
+  { label: 'No expiry', value: null },
+  { label: '24 hours', value: 24 },
+  { label: '7 days', value: 24 * 7 },
+  { label: '30 days', value: 24 * 30 },
+]
+
+function ShareLinkDialog({ file, onClose, onRefetch }: { file: GqlFile; onClose: () => void; onRefetch: () => void }) {
+  const [, createLink] = useMutation(CREATE_FILE_LINK_MUTATION)
+  const [, deleteLink] = useMutation(DELETE_FILE_LINK_MUTATION)
+  const [expiresIn, setExpiresIn] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState<string | null>(null)
+
+  const baseUrl = window.location.origin
+  const links: GqlFileLink[] = file.links ?? []
+
+  async function handleCreate() {
+    setBusy(true)
+    try {
+      const result = await createLink({ fileId: file.id, expiresIn })
+      if (result.error) {
+        toastManager.add({ title: result.error.graphQLErrors[0]?.message ?? 'Failed to create link' })
+      } else {
+        onRefetch()
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDelete(id: string) {
+    const result = await deleteLink({ id })
+    if (result.error) {
+      toastManager.add({ title: 'Failed to revoke link' })
+    } else {
+      onRefetch()
+    }
+  }
+
+  function copyLink(url: string) {
+    const full = `${baseUrl}${url}`
+    navigator.clipboard.writeText(full).then(() => {
+      setCopied(url)
+      setTimeout(() => setCopied(null), 2000)
+    })
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => { if (!v) onClose() }}>
+      <DialogPopup className="w-full max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <LinkIcon className="size-4" />
+            Share link
+          </DialogTitle>
+          <DialogDescription>
+            Links are members-only — anyone in the family can access them.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-4">
+          {/* Existing links */}
+          {links.length > 0 && (
+            <div className="flex flex-col gap-2">
+              {links.map((link) => {
+                const full = `${baseUrl}${link.url}`
+                const isCopied = copied === link.url
+                return (
+                  <div key={link.id} className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+                    <span className="flex-1 truncate font-mono text-xs text-muted-foreground">{full}</span>
+                    {link.expiresAt && (
+                      <span className="shrink-0 text-[10px] text-muted-foreground">
+                        {formatExpiry(link.expiresAt) ?? ''}
+                      </span>
+                    )}
+                    <Button
+                      type="button" variant="ghost" size="icon-sm"
+                      onClick={() => copyLink(link.url)}
+                      title="Copy link"
+                    >
+                      {isCopied ? <CheckIcon className="size-3.5 text-green-500" /> : <CopyIcon className="size-3.5" />}
+                    </Button>
+                    <Button
+                      type="button" variant="ghost" size="icon-sm"
+                      onClick={() => handleDelete(link.id)}
+                      title="Revoke link"
+                    >
+                      <Trash2Icon className="size-3.5 text-destructive" />
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          {/* Create new link */}
+          <div className="flex items-center gap-2">
+            <select
+              value={expiresIn ?? ''}
+              onChange={(e) => setExpiresIn(e.target.value === '' ? null : Number(e.target.value))}
+              className="flex-1 rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-none"
+            >
+              {EXPIRY_OPTIONS.map((o) => (
+                <option key={o.label} value={o.value ?? ''}>{o.label}</option>
+              ))}
+            </select>
+            <Button type="button" loading={busy} onClick={handleCreate} className="shrink-0">
+              <LinkIcon className="size-4" />
+              Create link
+            </Button>
+          </div>
+          {links.length === 0 && (
+            <p className="text-xs text-muted-foreground">No active links yet.</p>
+          )}
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="ghost" />}>Close</DialogClose>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+// ─── File three-dot menu ──────────────────────────────────────────────────────
+
 interface FileMenuActions {
   onDownload: () => void
   onRename: () => void
   onMove: () => void
   onSetPassword: () => void
   onSetRestriction: () => void
+  onShareLink: () => void
   onTrash: () => void
 }
 
@@ -589,6 +719,10 @@ function FileMenu({ file, actions }: { file: GqlFile; actions: FileMenuActions }
           <ShieldIcon className="size-4" />
           {file.restrictedToMember ? 'Change restriction' : 'Restrict to member'}
         </MenuItem>
+        <MenuItem onClick={actions.onShareLink}>
+          <LinkIcon className="size-4" />
+          Share link
+        </MenuItem>
         <MenuSeparator />
         <MenuItem variant="destructive" onClick={actions.onTrash}>
           <Trash2Icon className="size-4" />
@@ -602,7 +736,7 @@ function FileMenu({ file, actions }: { file: GqlFile; actions: FileMenuActions }
 // ─── File card (grid) ─────────────────────────────────────────────────────────
 
 function FileCard({
-  file, onDownload, onRename, onMove, onSetPassword, onSetRestriction, onTrash,
+  file, onDownload, onRename, onMove, onSetPassword, onSetRestriction, onShareLink, onTrash,
 }: {
   file: GqlFile
   onDownload: (f: GqlFile) => void
@@ -610,6 +744,7 @@ function FileCard({
   onMove: (f: GqlFile) => void
   onSetPassword: (f: GqlFile) => void
   onSetRestriction: (f: GqlFile) => void
+  onShareLink: (f: GqlFile) => void
   onTrash: (id: string) => void
 }) {
   const Icon = fileIcon(file.mimeType)
@@ -676,6 +811,7 @@ function FileCard({
             onMove: () => onMove(file),
             onSetPassword: () => onSetPassword(file),
             onSetRestriction: () => onSetRestriction(file),
+            onShareLink: () => onShareLink(file),
             onTrash: () => onTrash(file.id),
           }}
         />
@@ -687,7 +823,7 @@ function FileCard({
 // ─── File row (list) ──────────────────────────────────────────────────────────
 
 function FileRow({
-  file, onDownload, onRename, onMove, onSetPassword, onSetRestriction, onTrash,
+  file, onDownload, onRename, onMove, onSetPassword, onSetRestriction, onShareLink, onTrash,
 }: {
   file: GqlFile
   onDownload: (f: GqlFile) => void
@@ -695,6 +831,7 @@ function FileRow({
   onMove: (f: GqlFile) => void
   onSetPassword: (f: GqlFile) => void
   onSetRestriction: (f: GqlFile) => void
+  onShareLink: (f: GqlFile) => void
   onTrash: (id: string) => void
 }) {
   const Icon = fileIcon(file.mimeType)
@@ -761,6 +898,7 @@ function FileRow({
             onMove: () => onMove(file),
             onSetPassword: () => onSetPassword(file),
             onSetRestriction: () => onSetRestriction(file),
+            onShareLink: () => onShareLink(file),
             onTrash: () => onTrash(file.id),
           }}
         />
@@ -1009,6 +1147,7 @@ export function FilesPage() {
   const [restrictionFile, setRestrictionFile] = useState<GqlFile | null>(null)
   const [renameFileItem, setRenameFileItem] = useState<GqlFile | null>(null)
   const [moveFileItem, setMoveFileItem] = useState<GqlFile | null>(null)
+  const [shareLinkFile, setShareLinkFile] = useState<GqlFile | null>(null)
 
   // GQL
   const [{ data: folderData, fetching: folderFetching }, refetchFolder] = useQuery({
@@ -1177,6 +1316,10 @@ export function FilesPage() {
       toastManager.add({ title: 'File moved to trash' })
       doRefetch()
     }
+  }
+
+  function handleShareLink(file: GqlFile) {
+    setShareLinkFile(file)
   }
 
   async function handleDeleteFolder(id: string) {
@@ -1387,6 +1530,7 @@ export function FilesPage() {
                     onSetRestriction={setRestrictionFile}
                     onRename={setRenameFileItem}
                     onMove={setMoveFileItem}
+                    onShareLink={handleShareLink}
                   />
                 ))}
               </div>
@@ -1421,6 +1565,7 @@ export function FilesPage() {
               onSetRestriction={setRestrictionFile}
               onRename={setRenameFileItem}
               onMove={setMoveFileItem}
+              onShareLink={handleShareLink}
             />
           ))}
         </div>
@@ -1494,6 +1639,14 @@ export function FilesPage() {
           familyId={familyId}
           onClose={() => setMoveFileItem(null)}
           onSaved={() => { doRefetch(); setMoveFileItem(null) }}
+        />
+      )}
+
+      {shareLinkFile && (
+        <ShareLinkDialog
+          file={shareLinkFile}
+          onClose={() => setShareLinkFile(null)}
+          onRefetch={doRefetch}
         />
       )}
     </div>

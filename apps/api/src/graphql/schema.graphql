@@ -218,6 +218,14 @@ type Folder {
   createdAt: DateTime!
 }
 
+type FileLink {
+  id: ID!
+  url: String!
+  createdAt: DateTime!
+  expiresAt: DateTime
+  createdBy: User!
+}
+
 type File {
   id: ID!
   family: Family!
@@ -231,6 +239,7 @@ type File {
   deletedAt: DateTime
   hasPassword: Boolean!
   restrictedToMember: User
+  links: [FileLink!]!
   createdAt: DateTime!
 }
 
@@ -283,6 +292,7 @@ type Query {
   # Health
   familyMedications(familyId: ID!): [Medication!]!
   memberHealthMetrics(memberId: ID!, familyId: ID!, type: HealthMetricType, limit: Int): [HealthMetric!]!
+  familyIntakeLogs(familyId: ID!, type: IntakeType!, date: String, limit: Int): [IntakeLog!]!
 }
 
 # ─── Immich ───────────────────────────────────────────────────────────────────
@@ -349,8 +359,37 @@ type Medication {
   photoUrl: String
   createdBy: User!
   assignments: [MedicationAssignment!]!
+  adHocLogs(limit: Int): [AdHocDoseLog!]!
   createdAt: DateTime!
   updatedAt: DateTime!
+}
+
+type AdHocDoseLog {
+  id: ID!
+  medication: Medication!
+  member: User
+  loggedBy: User!
+  amount: String!
+  givenAt: DateTime!
+  notes: String
+  createdAt: DateTime!
+}
+
+enum IntakeType {
+  WATER
+  COFFEE
+}
+
+type IntakeLog {
+  id: ID!
+  familyId: ID!
+  type: IntakeType!
+  amountMl: Float!
+  loggedAt: DateTime!
+  member: User
+  loggedBy: User!
+  notes: String
+  createdAt: DateTime!
 }
 
 type MedicationAssignment {
@@ -473,6 +512,8 @@ type Mutation {
   renameFile(id: ID!, name: String!): File!
   moveFile(id: ID!, folderId: ID): File!
   requestFileDownload(id: ID!, password: String): String!
+  createFileLink(fileId: ID!, expiresIn: Int): FileLink!
+  deleteFileLink(id: ID!): Boolean!
 
   # Prize
   createPrize(familyId: ID!, title: String!, description: String, pointCost: Int!): Prize!
@@ -494,6 +535,14 @@ type Mutation {
   # Health — biometrics
   logHealthMetric(memberId: ID!, familyId: ID!, type: HealthMetricType!, value: Float!, unit: String!, measuredAt: DateTime!, notes: String): HealthMetric!
   deleteHealthMetric(id: ID!): Boolean!
+
+  # Health — ad-hoc doses
+  logAdHocDose(medicationId: ID!, memberId: ID, amount: String!, givenAt: DateTime!, notes: String): AdHocDoseLog!
+  deleteAdHocDoseLog(id: ID!): Boolean!
+
+  # Health — intake
+  logIntake(familyId: ID!, type: IntakeType!, amountMl: Float!, loggedAt: DateTime!, memberId: ID, notes: String): IntakeLog!
+  deleteIntakeLog(id: ID!): Boolean!
 
   # Settings
   updateS3Config(input: S3ConfigInput!): S3Config!

@@ -209,6 +209,14 @@ export interface DbMedicationLog {
   created_at: string
 }
 
+export interface DbFileLink {
+  id: string
+  file_id: string
+  created_by: string
+  created_at: string
+  expires_at: string | null
+}
+
 export interface DbHealthMetric {
   id: string
   member_id: string
@@ -218,6 +226,29 @@ export interface DbHealthMetric {
   unit: string
   measured_at: string
   logged_by: string
+  notes: string | null
+  created_at: string
+}
+
+export interface DbAdHocDoseLog {
+  id: string
+  medication_id: string
+  member_id: string | null
+  logged_by: string
+  amount: string
+  given_at: string
+  notes: string | null
+  created_at: string
+}
+
+export interface DbIntakeLog {
+  id: string
+  family_id: string
+  logged_by: string
+  member_id: string | null
+  type: 'WATER' | 'COFFEE'
+  amount_ml: number
+  logged_at: string
   notes: string | null
   created_at: string
 }

@@ -5,7 +5,7 @@ import {
   PillIcon, PlusIcon, CameraIcon, Trash2Icon, PencilIcon,
   ClockIcon, AlertCircleIcon, ActivityIcon, CheckIcon,
   ChevronDownIcon, ChevronUpIcon, ScaleIcon, RulerIcon, ThermometerIcon,
-  ScanBarcodeIcon,
+  ScanBarcodeIcon, GlassWaterIcon, CoffeeIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -34,7 +34,10 @@ import {
   ASSIGN_MEDICATION_MUTATION, UPDATE_MEDICATION_ASSIGNMENT_MUTATION, DELETE_MEDICATION_ASSIGNMENT_MUTATION,
   LOG_MEDICATION_DOSE_MUTATION, DELETE_MEDICATION_LOG_MUTATION,
   LOG_HEALTH_METRIC_MUTATION, DELETE_HEALTH_METRIC_MUTATION,
+  LOG_AD_HOC_DOSE_MUTATION, DELETE_AD_HOC_DOSE_MUTATION,
+  FAMILY_INTAKE_LOGS_QUERY, LOG_INTAKE_MUTATION, DELETE_INTAKE_LOG_MUTATION,
   type GqlMedication, type GqlMedicationAssignment, type GqlMedicationLog, type GqlHealthMetric,
+  type GqlAdHocDoseLog, type GqlIntakeLog,
 } from '@/lib/gql'
 
 const API_BASE = import.meta.env.VITE_API_URL?.replace('/graphql', '') ?? ''
@@ -459,15 +462,17 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
 }) {
   const [memberId, setMemberId] = useState('')
   const [assignmentId, setAssignmentId] = useState('')
+  const [adHocMedId, setAdHocMedId] = useState('')
   const [amount, setAmount] = useState('')
   const [givenAt, setGivenAt] = useState(nowIso())
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [assignMed, setAssignMed] = useState<GqlMedication | null>(null)
   const [, logDose] = useMutation(LOG_MEDICATION_DOSE_MUTATION)
+  const [, logAdHocDose] = useMutation(LOG_AD_HOC_DOSE_MUTATION)
 
   function reset() {
-    setMemberId(''); setAssignmentId(''); setAmount('')
+    setMemberId(''); setAssignmentId(''); setAdHocMedId(''); setAmount('')
     setGivenAt(nowIso()); setNotes('')
   }
 
@@ -482,13 +487,27 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
     memberId ? medications.filter(m => !m.assignments.some(a => a.member.id === memberId && a.active)) : []
   , [memberId, medications])
 
+  // All medications (for ad-hoc: no member selection required)
+  const isAdHoc = !!adHocMedId && !assignmentId
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    if (!assignmentId || !amount.trim()) return
+    if ((!assignmentId && !adHocMedId) || !amount.trim()) return
     setBusy(true)
     try {
-      const res = await logDose({ assignmentId, amount: amount.trim(), givenAt: localInputToUtcIso(givenAt), notes: notes || null })
-      if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
+      if (adHocMedId && !assignmentId) {
+        const res = await logAdHocDose({
+          medicationId: adHocMedId,
+          memberId: memberId || null,
+          amount: amount.trim(),
+          givenAt: localInputToUtcIso(givenAt),
+          notes: notes || null,
+        })
+        if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
+      } else {
+        const res = await logDose({ assignmentId, amount: amount.trim(), givenAt: localInputToUtcIso(givenAt), notes: notes || null })
+        if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
+      }
       toastManager.add({ title: 'Dose recorded!' }); onLogged(); handleClose()
     } finally { setBusy(false) }
   }
@@ -515,9 +534,9 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
             </DialogHeader>
             <DialogPanel>
               <div className="flex flex-col gap-5">
-                {/* Step 1: member */}
+                {/* Step 1: member (optional for ad-hoc) */}
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Who took it?</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Who took it? <span className="font-normal normal-case opacity-60">(optional for ad-hoc)</span></p>
                   <div className="grid grid-cols-5 gap-1">
                     {members.map((member) => {
                       const name = member.alias ?? member.displayName
@@ -527,7 +546,7 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
                       return (
                         <button
                           key={member.id} type="button"
-                          onClick={() => { setMemberId(member.id); setAssignmentId(''); setAmount('') }}
+                          onClick={() => { setMemberId(prev => prev === member.id ? '' : member.id); setAssignmentId(''); setAdHocMedId(''); setAmount('') }}
                           className="flex flex-col items-center gap-1 rounded-xl p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Avatar className="size-10 border-2 transition-all" style={{ borderColor: isSelected ? member.accentColor : 'transparent' }}>
@@ -542,21 +561,20 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
                 </div>
 
                 {/* Step 2: medication */}
-                {memberId && (
-                  <div>
+                <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Which medication?</p>
                     <div className={cn(
                       'flex flex-col gap-1.5',
-                      memberAssignments.length + unassigned.length > 4 && 'max-h-[17rem] overflow-y-auto pr-1',
+                      medications.length > 4 && 'max-h-[17rem] overflow-y-auto pr-1',
                     )}>
-                      {/* Assigned medications */}
-                      {memberAssignments.map((asgn) => {
+                      {/* Assigned medications (if member selected) */}
+                      {memberId && memberAssignments.map((asgn) => {
                         const photo = asgn.medication.photoUrl ? `${API_BASE}${asgn.medication.photoUrl}` : null
                         const isSelected = assignmentId === asgn.id
                         return (
                           <button
                             key={asgn.id} type="button"
-                            onClick={() => { setAssignmentId(asgn.id); setAmount(asgn.dosageAmount) }}
+                            onClick={() => { setAssignmentId(asgn.id); setAdHocMedId(''); setAmount(asgn.dosageAmount) }}
                             className={cn(
                               'flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 transition-colors text-left',
                               isSelected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/40',
@@ -578,51 +596,72 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
                         )
                       })}
 
-                      {/* Library medications not yet assigned to this member */}
-                      {unassigned.length > 0 && (
+                      {/* Unassigned / ad-hoc medications */}
+                      {(memberId ? unassigned : medications).length > 0 && (
                         <>
-                          {memberAssignments.length > 0 && (
+                          {memberId && memberAssignments.length > 0 && (
                             <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60 mt-1">Not yet assigned</p>
                           )}
-                          {unassigned.map((med) => {
+                          {(memberId ? unassigned : medications).map((med) => {
                             const photo = med.photoUrl ? `${API_BASE}${med.photoUrl}` : null
+                            const isAdHocSelected = adHocMedId === med.id
                             return (
-                              <button
-                                key={med.id} type="button"
-                                onClick={() => setAssignMed(med)}
-                                className="flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 border-dashed border-border hover:border-primary/40 hover:bg-muted/30 transition-colors text-left"
-                              >
+                              <div key={med.id} className={cn(
+                                'flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 transition-colors',
+                                isAdHocSelected ? 'border-primary bg-primary/5' : 'border-dashed border-border',
+                              )}>
                                 {photo ? (
-                                  <img src={photo} alt={med.name} className="size-8 rounded object-cover shrink-0 opacity-60" />
+                                  <img src={photo} alt={med.name} className="size-8 rounded object-cover shrink-0" />
                                 ) : (
                                   <div className="size-8 rounded bg-muted flex items-center justify-center shrink-0">
-                                    <PillIcon className="size-4 text-muted-foreground/40" />
+                                    <PillIcon className="size-4 text-muted-foreground/60" />
                                   </div>
                                 )}
                                 <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-medium truncate text-muted-foreground">{med.name}</p>
+                                  <p className="text-sm font-medium truncate">{med.name}</p>
                                   {med.manufacturer && <p className="text-xs text-muted-foreground/60">{med.manufacturer}</p>}
                                 </div>
-                                <span className="text-xs font-medium text-primary shrink-0">Assign</span>
-                              </button>
+                                <div className="flex gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => { setAdHocMedId(isAdHocSelected ? '' : med.id); setAssignmentId(''); if (!isAdHocSelected) setAmount('') }}
+                                    className="text-xs font-medium text-primary hover:underline"
+                                  >
+                                    {isAdHocSelected ? 'Selected' : 'Ad-hoc'}
+                                  </button>
+                                  {memberId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setAssignMed(med)}
+                                      className="text-xs font-medium text-muted-foreground hover:underline ml-1"
+                                    >
+                                      Assign
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
                             )
                           })}
                         </>
                       )}
 
-                      {memberAssignments.length === 0 && unassigned.length === 0 && (
+                      {medications.length === 0 && (
                         <p className="text-sm text-muted-foreground py-1">No medications in the library yet. Add one in the Medications tab first.</p>
                       )}
                     </div>
                   </div>
-                )}
 
                 {/* Step 3: details */}
-                {assignmentId && (
+                {(assignmentId || adHocMedId) && (
                   <div className="flex flex-col gap-3">
+                    {isAdHoc && (
+                      <p className="text-[11px] text-muted-foreground bg-muted/50 rounded-lg px-3 py-2">
+                        Ad-hoc dose — not linked to any assignment
+                      </p>
+                    )}
                     <Field>
                       <FieldLabel>Amount given</FieldLabel>
-                      <Input value={amount} onChange={(e) => setAmount(e.target.value)} required />
+                      <Input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="e.g. 500mg" required />
                     </Field>
                     <Field>
                       <FieldLabel>Date & time</FieldLabel>
@@ -638,7 +677,7 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
             </DialogPanel>
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
-              <Button type="submit" loading={busy} disabled={!assignmentId}>Record</Button>
+              <Button type="submit" loading={busy} disabled={!assignmentId && !adHocMedId}>Record</Button>
             </DialogFooter>
           </Form>
         </DialogPopup>
@@ -966,6 +1005,286 @@ function MedicationTimeline({ medications, members, onDeleteLog }: {
   )
 }
 
+// ─── Intake section ───────────────────────────────────────────────────────────
+
+const WATER_PRESETS = [
+  { label: 'Small cup', ml: 150 },
+  { label: 'Cup', ml: 250 },
+  { label: 'Large cup', ml: 350 },
+  { label: 'Bottle (500ml)', ml: 500 },
+  { label: 'Large bottle', ml: 750 },
+]
+
+const COFFEE_PRESETS = [
+  { label: 'Espresso', ml: 60 },
+  { label: 'Small cup', ml: 100 },
+  { label: 'Standard cup', ml: 150 },
+  { label: 'Large cup', ml: 250 },
+]
+
+function LogIntakeDialog({ type, familyId, members, onClose, onLogged }: {
+  type: 'WATER' | 'COFFEE'; familyId: string; members: FamilyMember[]
+  onClose: () => void; onLogged: () => void
+}) {
+  const presets = type === 'WATER' ? WATER_PRESETS : COFFEE_PRESETS
+  const [amountMl, setAmountMl] = useState<number>(presets[1]!.ml)
+  const [customMl, setCustomMl] = useState('')
+  const [useCustom, setUseCustom] = useState(false)
+  const [memberId, setMemberId] = useState('')
+  const [loggedAt, setLoggedAt] = useState(nowIso())
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [, logIntake] = useMutation(LOG_INTAKE_MUTATION)
+
+  const finalMl = useCustom ? (parseFloat(customMl) || 0) : amountMl
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault()
+    if (finalMl <= 0) return
+    setBusy(true)
+    try {
+      const res = await logIntake({
+        familyId,
+        type,
+        amountMl: finalMl,
+        loggedAt: localInputToUtcIso(loggedAt),
+        memberId: memberId || null,
+        notes: notes || null,
+      })
+      if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
+      toastManager.add({ title: `${type === 'WATER' ? 'Water' : 'Coffee'} logged!` })
+      onLogged(); onClose()
+    } finally { setBusy(false) }
+  }
+
+  const Icon = type === 'WATER' ? GlassWaterIcon : CoffeeIcon
+  const label = type === 'WATER' ? 'water' : 'coffee'
+
+  return (
+    <Dialog open onOpenChange={(v) => { if (!v) onClose() }}>
+      <DialogPopup className="w-full max-w-sm">
+        <Form onSubmit={handleSave} className="contents">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Icon className="size-4" /> Log {label}
+            </DialogTitle>
+            <DialogDescription className="sr-only">Log {label} intake</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="flex flex-col gap-4">
+              {/* Presets */}
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Amount</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {presets.map((p) => (
+                    <button
+                      key={p.ml}
+                      type="button"
+                      onClick={() => { setAmountMl(p.ml); setUseCustom(false); setCustomMl('') }}
+                      className={cn(
+                        'flex flex-col items-start px-3 py-2 rounded-xl border-2 text-left transition-colors',
+                        !useCustom && amountMl === p.ml ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/40',
+                      )}
+                    >
+                      <span className="text-sm font-medium">{p.label}</span>
+                      <span className="text-xs text-muted-foreground">{p.ml} ml</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setUseCustom(true)}
+                    className={cn(
+                      'flex flex-col items-start px-3 py-2 rounded-xl border-2 text-left transition-colors',
+                      useCustom ? 'border-primary bg-primary/5' : 'border-dashed border-border hover:bg-muted/40',
+                    )}
+                  >
+                    <span className="text-sm font-medium">Custom</span>
+                    <span className="text-xs text-muted-foreground">Enter ml</span>
+                  </button>
+                </div>
+                {useCustom && (
+                  <div className="mt-2">
+                    <Input
+                      type="number"
+                      min={1}
+                      placeholder="ml"
+                      value={customMl}
+                      onChange={(e) => setCustomMl(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Who (optional) */}
+              {members.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">For <span className="font-normal normal-case opacity-60">(optional)</span></p>
+                  <div className="grid grid-cols-5 gap-1">
+                    {members.map((member) => {
+                      const name = member.alias ?? member.displayName
+                      const firstName = name.split(' ')[0]!
+                      const inits = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+                      const isSelected = memberId === member.id
+                      return (
+                        <button
+                          key={member.id} type="button"
+                          onClick={() => setMemberId(prev => prev === member.id ? '' : member.id)}
+                          className="flex flex-col items-center gap-1 rounded-xl p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Avatar className="size-9 border-2 transition-all" style={{ borderColor: isSelected ? member.accentColor : 'transparent' }}>
+                            {member.avatarUrl && <AvatarImage src={member.avatarUrl} alt={name} />}
+                            <AvatarFallback className="text-xs font-semibold" style={{ backgroundColor: `${member.accentColor}22`, color: member.accentColor }}>{inits}</AvatarFallback>
+                          </Avatar>
+                          <span className={cn('text-[10px] font-medium leading-tight', isSelected ? 'text-foreground' : 'text-muted-foreground')}>{firstName}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-3">
+                <Field>
+                  <FieldLabel>Date & time</FieldLabel>
+                  <Input type="datetime-local" value={loggedAt} onChange={(e) => setLoggedAt(e.target.value)} />
+                </Field>
+                <Field>
+                  <FieldLabel>Notes</FieldLabel>
+                  <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
+                </Field>
+              </div>
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
+            <Button type="submit" loading={busy} disabled={finalMl <= 0}>Log {finalMl > 0 ? `${finalMl} ml` : label}</Button>
+          </DialogFooter>
+        </Form>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+function IntakeSection({ familyId, members }: { familyId: string; members: FamilyMember[] }) {
+  const today = new Date().toISOString().slice(0, 10)
+  const [logType, setLogType] = useState<'WATER' | 'COFFEE' | null>(null)
+  const [, deleteIntakeLog] = useMutation(DELETE_INTAKE_LOG_MUTATION)
+
+  const [{ data: waterData, fetching: waterFetching }, refetchWater] = useQuery({
+    query: FAMILY_INTAKE_LOGS_QUERY,
+    variables: { familyId, type: 'WATER', date: today },
+    pause: !familyId,
+  })
+  const [{ data: coffeeData, fetching: coffeeFetching }, refetchCoffee] = useQuery({
+    query: FAMILY_INTAKE_LOGS_QUERY,
+    variables: { familyId, type: 'COFFEE', date: today },
+    pause: !familyId,
+  })
+
+  const waterLogs: GqlIntakeLog[] = waterData?.familyIntakeLogs ?? []
+  const coffeeLogs: GqlIntakeLog[] = coffeeData?.familyIntakeLogs ?? []
+
+  const totalWater = waterLogs.reduce((s, l) => s + l.amountMl, 0)
+  const totalCoffee = coffeeLogs.reduce((s, l) => s + l.amountMl, 0)
+
+  function doRefetch() {
+    refetchWater({ requestPolicy: 'network-only' })
+    refetchCoffee({ requestPolicy: 'network-only' })
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm('Delete this log entry?')) return
+    const res = await deleteIntakeLog({ id })
+    if (res.error) toastManager.add({ title: 'Failed to delete' })
+    else doRefetch()
+  }
+
+  function formatMl(ml: number) {
+    return ml >= 1000 ? `${(ml / 1000).toFixed(1).replace(/\.0$/, '')} L` : `${Math.round(ml)} ml`
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      {logType && (
+        <LogIntakeDialog
+          type={logType}
+          familyId={familyId}
+          members={members}
+          onClose={() => setLogType(null)}
+          onLogged={() => { doRefetch(); setLogType(null) }}
+        />
+      )}
+
+      {/* Summary cards */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-xl border bg-card p-4 flex flex-col gap-1">
+          <div className="flex items-center gap-2 text-blue-500 dark:text-blue-400">
+            <GlassWaterIcon className="size-4 shrink-0" />
+            <span className="text-sm font-medium">Water today</span>
+          </div>
+          <p className="text-2xl font-bold mt-1">{waterFetching ? '–' : formatMl(totalWater)}</p>
+          <p className="text-xs text-muted-foreground">{waterLogs.length} log{waterLogs.length !== 1 ? 's' : ''}</p>
+          <Button type="button" size="sm" className="mt-2" onClick={() => setLogType('WATER')}>
+            <PlusIcon className="size-3.5" /> Log water
+          </Button>
+        </div>
+        <div className="rounded-xl border bg-card p-4 flex flex-col gap-1">
+          <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+            <CoffeeIcon className="size-4 shrink-0" />
+            <span className="text-sm font-medium">Coffee today</span>
+          </div>
+          <p className="text-2xl font-bold mt-1">{coffeeFetching ? '–' : formatMl(totalCoffee)}</p>
+          <p className="text-xs text-muted-foreground">{coffeeLogs.length} log{coffeeLogs.length !== 1 ? 's' : ''}</p>
+          <Button type="button" size="sm" className="mt-2" onClick={() => setLogType('COFFEE')}>
+            <PlusIcon className="size-3.5" /> Log coffee
+          </Button>
+        </div>
+      </div>
+
+      {/* Today's log */}
+      {(waterLogs.length > 0 || coffeeLogs.length > 0) && (
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Today's log</p>
+          <div className="flex flex-col divide-y rounded-xl border overflow-hidden">
+            {[...waterLogs, ...coffeeLogs]
+              .sort((a, b) => b.loggedAt.localeCompare(a.loggedAt))
+              .map((log) => (
+                <div key={log.id} className="flex items-center gap-3 px-3 py-2.5 group">
+                  <div className={cn(
+                    'flex size-7 items-center justify-center rounded-full shrink-0',
+                    log.type === 'WATER' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-500' : 'bg-amber-100 dark:bg-amber-900/30 text-amber-600',
+                  )}>
+                    {log.type === 'WATER' ? <GlassWaterIcon className="size-3.5" /> : <CoffeeIcon className="size-3.5" />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-medium">{formatMl(log.amountMl)}</span>
+                      <span className="text-xs text-muted-foreground">{log.type === 'WATER' ? 'water' : 'coffee'}</span>
+                      {log.member && <span className="text-xs text-muted-foreground">· {log.member.displayName}</span>}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <ClockIcon className="size-3 text-muted-foreground/50" />
+                      <span className="text-xs text-muted-foreground">{formatGivenAt(log.loggedAt)}</span>
+                      {log.notes && <span className="text-xs text-muted-foreground italic ml-1">{log.notes}</span>}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(log.id)}
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-muted transition-all"
+                  >
+                    <Trash2Icon className="size-3.5" />
+                  </button>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export function HealthPage() {
@@ -1036,6 +1355,9 @@ export function HealthPage() {
             <TabsTrigger value="medications">
               <PillIcon className="size-3.5" /> Medications
             </TabsTrigger>
+            <TabsTrigger value="intake">
+              <GlassWaterIcon className="size-3.5" /> Intake
+            </TabsTrigger>
             <TabsTrigger value="biometrics">
               <ActivityIcon className="size-3.5" /> Biometrics
             </TabsTrigger>
@@ -1091,6 +1413,11 @@ export function HealthPage() {
               ))}
             </div>
           )}
+        </TabsContent>
+
+        {/* Intake */}
+        <TabsContent value="intake" className="mt-4">
+          <IntakeSection familyId={familyId} members={members} />
         </TabsContent>
 
         {/* Biometrics */}
