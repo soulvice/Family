@@ -533,7 +533,10 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
                 {memberId && (
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Which medication?</p>
-                    <div className="flex flex-col gap-1.5">
+                    <div className={cn(
+                      'flex flex-col gap-1.5',
+                      memberAssignments.length + unassigned.length > 4 && 'max-h-[17rem] overflow-y-auto pr-1',
+                    )}>
                       {/* Assigned medications */}
                       {memberAssignments.map((asgn) => {
                         const photo = asgn.medication.photoUrl ? `${API_BASE}${asgn.medication.photoUrl}` : null
