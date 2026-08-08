@@ -56,7 +56,10 @@ export function MobileNav() {
 
   return (
     <>
-      <nav className="fixed bottom-0 left-0 right-0 md:hidden bg-sidebar border-t border-border z-40">
+      <nav
+        className="shrink-0 md:hidden bg-sidebar border-t border-border"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
         <div className="flex h-16 items-center">
           {PRIMARY.map(({ label, href, icon: Icon }) => {
             const active = isActive(href, location.pathname)
@@ -123,9 +126,6 @@ export function MobileNav() {
             </span>
           </button>
         </div>
-        {/* In-flow spacer — computes env(safe-area-inset-bottom) the same way
-            as page content does, unlike padding/height on the fixed element itself */}
-        <div style={{ height: 'var(--safe-area-bottom)' }} />
       </nav>
 
       {/*

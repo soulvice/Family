@@ -72,7 +72,7 @@ export function AppShell() {
       <AnchoredToastProvider>
         <SidebarProvider style={{ height: '100dvh' }} defaultOpen={defaultOpen}>
           <AppSidebar />
-          <SidebarInset className="min-w-0 overflow-x-hidden">
+          <SidebarInset className="min-w-0 overflow-hidden">
 
             <header
               className="flex shrink-0 items-end border-b bg-sidebar px-4 md:bg-transparent"
@@ -107,17 +107,19 @@ export function AppShell() {
              * never hidden behind it. On desktop the nav is hidden and pb-6 applies.
              */}
             <main
-              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 sm:pt-6 md:pb-6"
-              style={{ overscrollBehavior: 'contain', paddingBottom: 'calc(64px + var(--safe-area-bottom) + 1rem)' }}
+              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-6 sm:px-6 sm:pt-6"
+              style={{ overscrollBehavior: 'contain' }}
             >
               <Outlet />
             </main>
 
+            {/* In-flow nav — env(safe-area-inset-bottom) works correctly on
+                in-flow elements; position:fixed bottom:0 cannot reach the
+                physical screen edge in iOS standalone mode */}
+            <MobileNav />
+
           </SidebarInset>
         </SidebarProvider>
-
-        {/* Fixed outside SidebarProvider so it's never clipped by it */}
-        <MobileNav />
 
       </AnchoredToastProvider>
     </ToastProvider>
