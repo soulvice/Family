@@ -381,19 +381,25 @@ export function LoginPage() {
   const showPicker = members !== null && members.length > 0 && !showEmail
 
   return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center p-6">
-      {/* Immich wallpaper background */}
+    <div
+      className="relative flex min-h-dvh flex-col items-center justify-center px-6"
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top) + 1.5rem)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom) + 1.5rem)',
+      }}
+    >
+      {/* Backgrounds use fixed so they cover the full physical screen including
+          safe-area zones regardless of how 100dvh is computed on this device. */}
       {wallpaperUrl && (
         <div
-          className="pointer-events-none absolute inset-0 bg-cover bg-center transition-opacity duration-700"
+          className="pointer-events-none fixed inset-0 bg-cover bg-center transition-opacity duration-700"
           style={{
             backgroundImage: `url(${wallpaperUrl})`,
             opacity: wallpaperVisible ? 1 : 0,
           }}
         />
       )}
-      {/* Frosted overlay so login UI is readable over any photo */}
-      <div className={`absolute inset-0 ${wallpaperUrl ? 'bg-black/40 backdrop-blur-sm' : 'bg-muted/30'}`} />
+      <div className={`fixed inset-0 ${wallpaperUrl ? 'bg-black/40 backdrop-blur-sm' : 'bg-muted/30'}`} />
       {/* Content sits above overlay */}
       <div className="relative z-10 flex w-full flex-col items-center">
 
