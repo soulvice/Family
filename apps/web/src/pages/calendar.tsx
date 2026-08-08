@@ -14,6 +14,7 @@ import {
 import {
   ChevronLeftIcon, ChevronRightIcon, PlusIcon, Trash2Icon,
   RepeatIcon, MapPinIcon, AlignLeftIcon, XIcon, PencilIcon, CalendarDaysIcon,
+  SlidersHorizontalIcon,
 } from 'lucide-react'
 import {
   Dialog,
@@ -33,6 +34,9 @@ import { toastManager } from '@/components/ui/toast'
 import { Popover, PopoverPopup } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  Drawer, DrawerPopup, DrawerPanel, DrawerHeader, DrawerTitle, DrawerBar,
+} from '@/components/ui/drawer'
+import {
   ALL_FAMILY_CALENDARS_QUERY,
   CREATE_EVENT_MUTATION,
   UPDATE_EVENT_MUTATION,
@@ -50,6 +54,7 @@ import { cn } from '@/lib/utils'
 import { toTzDate, formatInTz } from '@/lib/tz'
 import { TZDate, tzOffset } from '@date-fns/tz'
 import { useTimezone } from '@/contexts/timezone-context'
+import { useIsMobile } from '@/hooks/use-media-query'
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -894,12 +899,16 @@ function MonthGrid({
   tz,
   onDayClick,
   onEventClick,
+  isMobile = false,
+  selectedDay,
 }: {
   month: Date
   expanded: ExpandedEvent[]
   tz: string
   onDayClick: (date: Date) => void
   onEventClick: (ev: ExpandedEvent, anchor: HTMLElement) => void
+  isMobile?: boolean
+  selectedDay?: string
 }) {
   const start = startOfWeek(startOfMonth(month))
   const end = endOfWeek(endOfMonth(month))
@@ -976,10 +985,10 @@ function MonthGrid({
             <div
               key={wi}
               className="relative grid grid-cols-7 flex-1 border-b last:border-b-0"
-              style={{ minHeight: 90 }}
+              style={{ minHeight: isMobile ? 56 : 90 }}
             >
-              {/* Multi-day bars */}
-              {mBars.map((bar, bi) => {
+              {/* Multi-day bars (desktop only) */}
+              {!isMobile && mBars.map((bar, bi) => {
                 const bl = bar.clippedLeft, br = bar.clippedRight
                 const c = bar.color
                 return (
@@ -1014,9 +1023,16 @@ function MonthGrid({
                 const key = formatInTz(day, 'yyyy-MM-dd', tz)
                 const inMonth = isSameMonth(day, month)
                 const todayDay = formatInTz(day, 'yyyy-MM-dd', tz) === formatInTz(new Date(), 'yyyy-MM-dd', tz)
+                const isSelected = isMobile && selectedDay === key
                 const dayEvents = (singleByDay.get(key) ?? []).slice(0, 4)
                 const totalDayEvs = singleByDay.get(key)?.length ?? 0
+                const allDayEvs = [...(singleByDay.get(key) ?? [])]
                 const barOffset = (rowsByCol[ci] ?? 0) * BAR_H
+
+                // On mobile: collect all event colors for dots
+                const dotColors = isMobile
+                  ? allDayEvs.slice(0, 3).map((ev) => ev.color ?? ev.calendarColor)
+                  : []
 
                 return (
                   <div
@@ -1024,18 +1040,20 @@ function MonthGrid({
                     className={cn(
                       'border-r last:border-r-0 cursor-pointer select-none',
                       inMonth ? '' : 'bg-muted/30',
+                      isMobile && isSelected ? 'bg-primary/5' : '',
                     )}
                     onClick={() => onDayClick(day)}
                   >
                     {/* Date number */}
                     <div
-                      className="flex items-center justify-end px-1.5"
+                      className={cn('flex items-center px-1.5', isMobile ? 'justify-center' : 'justify-end')}
                       style={{ height: DATE_ZONE_H }}
                     >
                       <span
                         className={cn(
                           'flex size-6 items-center justify-center rounded-full text-xs font-medium',
-                          todayDay ? 'bg-primary text-primary-foreground' : '',
+                          todayDay && !isSelected ? 'bg-primary text-primary-foreground' : '',
+                          isSelected ? 'bg-primary text-primary-foreground ring-2 ring-primary/30' : '',
                           !inMonth ? 'text-muted-foreground' : '',
                         )}
                       >
@@ -1043,34 +1061,52 @@ function MonthGrid({
                       </span>
                     </div>
 
-                    {/* Spacer for multi-day bars */}
-                    {barOffset > 0 && <div style={{ height: barOffset }} />}
+                    {isMobile ? (
+                      /* Mobile: colored dots for events */
+                      <div className="flex items-center justify-center gap-0.5 pb-1.5">
+                        {dotColors.map((color, di) => (
+                          <span
+                            key={di}
+                            className="size-1.5 rounded-full flex-shrink-0"
+                            style={{ backgroundColor: color }}
+                          />
+                        ))}
+                        {totalDayEvs > 3 && (
+                          <span className="size-1.5 rounded-full bg-muted-foreground/40 flex-shrink-0" />
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        {/* Spacer for multi-day bars */}
+                        {barOffset > 0 && <div style={{ height: barOffset }} />}
 
-                    {/* Single-day event chips */}
-                    <div className="flex flex-col gap-px px-1 pb-1">
-                      {dayEvents.map((ev) => (
-                        <button
-                          key={ev.id}
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); onEventClick(ev, e.currentTarget as HTMLElement) }}
-                          className="truncate rounded px-1 py-px text-left text-[11px] font-medium text-white hover:opacity-80"
-                          style={{ backgroundColor: ev.color ?? ev.calendarColor }}
-                          title={ev.title}
-                        >
-                          {!ev.allDay && (
-                            <span className="mr-1 opacity-80">
-                              {formatInTz(ev.start, 'h:mm', tz)}
+                        {/* Single-day event chips */}
+                        <div className="flex flex-col gap-px px-1 pb-1">
+                          {dayEvents.map((ev) => (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); onEventClick(ev, e.currentTarget as HTMLElement) }}
+                              className="truncate rounded px-1 py-px text-left text-[11px] font-medium text-white hover:opacity-80"
+                              style={{ backgroundColor: ev.color ?? ev.calendarColor }}
+                              title={ev.title}
+                            >
+                              {!ev.allDay && (
+                                <span className="mr-1 opacity-80">
+                                  {formatInTz(ev.start, 'h:mm', tz)}
+                                </span>
+                              )}
+                              {ev.title}
+                            </button>
+                          ))}
+                          {totalDayEvs > 4 && (
+                            <span className="px-1 text-[11px] text-muted-foreground">
+                              +{totalDayEvs - 4} more
                             </span>
                           )}
-                          {ev.title}
-                        </button>
-                      ))}
-                      {totalDayEvs > 4 && (
-                        <span className="px-1 text-[11px] text-muted-foreground">
-                          +{totalDayEvs - 4} more
-                        </span>
-                      )}
-                    </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )
               })}
@@ -1078,6 +1114,84 @@ function MonthGrid({
           )
         })}
       </div>
+    </div>
+  )
+}
+
+// ─── Mobile day agenda ────────────────────────────────────────────────────────
+
+function MobileDayAgenda({
+  date,
+  expanded,
+  tz,
+  onEventClick,
+  onCreateEvent,
+}: {
+  date: Date
+  expanded: ExpandedEvent[]
+  tz: string
+  onEventClick: (ev: ExpandedEvent, anchor: HTMLElement) => void
+  onCreateEvent: () => void
+}) {
+  const dateStr = formatInTz(date, 'yyyy-MM-dd', tz)
+  const dayEvents = expanded
+    .filter((ev) => {
+      const start = formatInTz(ev.start, 'yyyy-MM-dd', tz)
+      const end = formatInTz(ev.end, 'yyyy-MM-dd', tz)
+      return start === dateStr || (start <= dateStr && end >= dateStr)
+    })
+    .sort((a, b) => {
+      if (a.allDay && !b.allDay) return -1
+      if (!a.allDay && b.allDay) return 1
+      return a.start.localeCompare(b.start)
+    })
+
+  const headingDate = format(toTzDate(date, tz), 'EEEE, MMMM d')
+
+  return (
+    <div className="flex flex-col border-t">
+      <div className="flex items-center justify-between px-4 py-3">
+        <span className="text-sm font-semibold">{headingDate}</span>
+        <button
+          type="button"
+          onClick={onCreateEvent}
+          className="text-xs text-primary font-medium"
+        >
+          + Add event
+        </button>
+      </div>
+
+      {dayEvents.length === 0 ? (
+        <p className="px-4 pb-4 text-sm text-muted-foreground">No events</p>
+      ) : (
+        <div className="flex flex-col divide-y">
+          {dayEvents.map((ev) => {
+            const color = ev.color ?? ev.calendarColor
+            const startDate = toTzDate(ev.start, tz)
+            const endDate = toTzDate(ev.end, tz)
+            const timeStr = ev.allDay
+              ? 'All day'
+              : `${format(startDate, 'h:mm a')} – ${format(endDate, 'h:mm a')}`
+            return (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={(e) => onEventClick(ev, e.currentTarget as HTMLElement)}
+                className="flex items-start gap-3 px-4 py-3 text-left hover:bg-accent/50 active:bg-accent transition-colors"
+              >
+                <div className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-medium leading-tight truncate">{ev.title}</span>
+                  <span className="text-xs text-muted-foreground mt-0.5">{timeStr}</span>
+                  {ev.location && (
+                    <span className="text-xs text-muted-foreground truncate">{ev.location}</span>
+                  )}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -1477,9 +1591,15 @@ export function CalendarPage() {
   const { user } = useAuth()
   const familyId = (user as any)?.memberships?.[0]?.family?.id ?? ''
   const tz = useTimezone()
+  const isMobile = useIsMobile()
 
   const [view, setView] = useState<ViewMode>('month')
   const [cursor, setCursor] = useState<Date>(() => new TZDate(new Date(), tz))
+
+  // Mobile month view: which day's agenda to show
+  const [mobileDaySelected, setMobileDaySelected] = useState<Date>(() => new TZDate(new Date(), tz))
+  // Mobile: calendar filter drawer open state
+  const [filterOpen, setFilterOpen] = useState(false)
 
   const [{ data, fetching }] = useQuery({
     query: ALL_FAMILY_CALENDARS_QUERY,
@@ -1605,13 +1725,23 @@ export function CalendarPage() {
   }, [calendars, viewStart, viewEnd, hiddenCalendars, tz, familyMembers])
 
   function prev() {
-    if (view === 'month') setCursor((c) => subMonths(c, 1))
-    else if (view === 'week') setCursor((c) => subWeeks(c, 1))
+    if (view === 'month') {
+      setCursor((c) => {
+        const next = subMonths(c, 1)
+        setMobileDaySelected(startOfMonth(next))
+        return next
+      })
+    } else if (view === 'week') setCursor((c) => subWeeks(c, 1))
     else setCursor((c) => subDays(c, 1))
   }
   function next() {
-    if (view === 'month') setCursor((c) => addMonths(c, 1))
-    else if (view === 'week') setCursor((c) => addWeeks(c, 1))
+    if (view === 'month') {
+      setCursor((c) => {
+        const next = addMonths(c, 1)
+        setMobileDaySelected(startOfMonth(next))
+        return next
+      })
+    } else if (view === 'week') setCursor((c) => addWeeks(c, 1))
     else setCursor((c) => addDays(c, 1))
   }
 
@@ -1628,13 +1758,54 @@ export function CalendarPage() {
   }, [view, cursor, weekStart])
 
   const title = useMemo(() => {
-    if (view === 'month') return formatInTz(cursor, 'MMMM yyyy', tz)
-    if (view === 'day') return formatInTz(cursor, 'EEEE, MMMM d, yyyy', tz)
+    if (view === 'month') return formatInTz(cursor, isMobile ? 'MMM yyyy' : 'MMMM yyyy', tz)
+    if (view === 'day') return formatInTz(cursor, isMobile ? 'EEE, MMM d' : 'EEEE, MMMM d, yyyy', tz)
     const s = weekStart
     const e = new Date(s); e.setDate(e.getDate() + 6)
     if (s.getMonth() === e.getMonth()) return `${format(s, 'MMM d')}–${format(e, 'd, yyyy')}`
     return `${format(s, 'MMM d')} – ${format(e, 'MMM d, yyyy')}`
-  }, [view, cursor, weekStart, tz])
+  }, [view, cursor, weekStart, tz, isMobile])
+
+  const mobileDaySelectedStr = formatInTz(mobileDaySelected, 'yyyy-MM-dd', tz)
+
+  // Shared event dialog
+  const eventDialog = (
+    <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeDialog() }}>
+      {!isMobile && (
+        <DialogTrigger
+          render={
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => openCreate(new Date())}
+              disabled={calendars.length === 0}
+            >
+              <PlusIcon className="size-4" />
+              New event
+            </Button>
+          }
+        />
+      )}
+      {dialogOpen && calendars.length > 0 && (
+        <EventDialog
+          calendars={calendars}
+          calOwnerAliasMap={calOwnerAliasMap}
+          tz={tz}
+          editEvent={editTarget}
+          defaultDate={selectedDate}
+          defaultStartMins={defaultStartMins}
+          defaultEndMins={defaultEndMins}
+          onClose={closeDialog}
+          onCreated={(calId, event) => add(calId, event)}
+          onUpdated={(event) => apply({ action: 'UPDATED', event })}
+          onOccurrenceDeleted={(event) => apply({ action: 'UPDATED', event })}
+          onDeleted={(id) => {
+            apply({ action: 'DELETED', event: { id } as GqlEvent })
+          }}
+        />
+      )}
+    </Dialog>
+  )
 
   return (
     <div className="flex h-full flex-col gap-3">
@@ -1642,18 +1813,56 @@ export function CalendarPage() {
         <CalendarSubscriber key={cal.id} calendarId={cal.id} onPayload={handleSubPayload} />
       ))}
 
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          {/* View toggle */}
-          <div className="flex overflow-hidden rounded-md border text-sm">
-            {(['month', 'week', 'day'] as const).map((v) => (
+      {isMobile ? (
+        /* ── Mobile header ── */
+        <div className="flex flex-col gap-2">
+          {/* Nav row */}
+          <div className="flex items-center gap-1">
+            <Button type="button" variant="ghost" size="icon-sm" onClick={prev} aria-label="Previous">
+              <ChevronLeftIcon className="size-4" />
+            </Button>
+            <span className="flex-1 text-center font-semibold text-sm">{title}</span>
+            <Button type="button" variant="ghost" size="icon-sm" onClick={next} aria-label="Next">
+              <ChevronRightIcon className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-xs px-2 py-1 h-7"
+              onClick={() => {
+                const today = new TZDate(new Date(), tz)
+                setCursor(today)
+                setMobileDaySelected(today)
+              }}
+            >
+              Today
+            </Button>
+            {calendars.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setFilterOpen(true)}
+                aria-label="Filter calendars"
+              >
+                <SlidersHorizontalIcon className="size-4" />
+              </Button>
+            )}
+          </div>
+
+          {/* View toggle row */}
+          <div className="flex overflow-hidden rounded-md border text-sm self-start">
+            {(['month', 'day'] as const).map((v) => (
               <button
                 key={v}
                 type="button"
-                onClick={() => setView(v)}
+                onClick={() => {
+                  setView(v)
+                  if (v === 'day') setCursor(mobileDaySelected)
+                }}
                 className={cn(
-                  'px-3 py-1.5 capitalize transition-colors',
+                  'px-4 py-1.5 capitalize transition-colors',
                   view === v
                     ? 'bg-primary text-primary-foreground font-medium'
                     : 'text-muted-foreground hover:bg-accent',
@@ -1663,105 +1872,114 @@ export function CalendarPage() {
               </button>
             ))}
           </div>
-
-          <Button type="button" variant="ghost" size="icon-sm" onClick={prev} aria-label="Previous">
-            <ChevronLeftIcon className="size-4" />
-          </Button>
-          <span className="min-w-[180px] text-center font-semibold">{title}</span>
-          <Button type="button" variant="ghost" size="icon-sm" onClick={next} aria-label="Next">
-            <ChevronRightIcon className="size-4" />
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => setCursor(new TZDate(new Date(), tz))}>
-            Today
-          </Button>
         </div>
-
-        <div className="flex items-center gap-3">
-          {/* Calendar visibility toggles */}
-          <div className="hidden items-center gap-2 sm:flex flex-wrap">
-            {calendars.map((cal) => {
-              const hidden = hiddenCalendars.has(cal.id)
-              const label = (cal.owner?.id ? calOwnerAliasMap.get(cal.owner.id) ?? cal.owner.displayName : null) ?? cal.name
-              const chipColor = cal.owner?.accentColor ?? cal.color
-              return (
+      ) : (
+        /* ── Desktop header ── */
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            {/* View toggle */}
+            <div className="flex overflow-hidden rounded-md border text-sm">
+              {(['month', 'week', 'day'] as const).map((v) => (
                 <button
-                  key={cal.id}
+                  key={v}
                   type="button"
-                  title={hidden ? `Show ${label}` : `Hide ${label}`}
-                  onClick={() => toggleCalendarVisibility(cal.id)}
+                  onClick={() => setView(v)}
                   className={cn(
-                    'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs transition-all',
-                    hidden
-                      ? 'opacity-40 hover:opacity-70 border-border'
-                      : 'border-border hover:bg-accent',
+                    'px-3 py-1.5 capitalize transition-colors',
+                    view === v
+                      ? 'bg-primary text-primary-foreground font-medium'
+                      : 'text-muted-foreground hover:bg-accent',
                   )}
                 >
-                  <div
-                    className="size-2 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: hidden ? 'var(--color-muted-foreground)' : chipColor }}
-                  />
-                  <span className={cn('text-xs', hidden ? 'text-muted-foreground line-through' : 'text-foreground')}>
-                    {label}
-                  </span>
+                  {v}
                 </button>
-              )
-            })}
+              ))}
+            </div>
+
+            <Button type="button" variant="ghost" size="icon-sm" onClick={prev} aria-label="Previous">
+              <ChevronLeftIcon className="size-4" />
+            </Button>
+            <span className="min-w-[180px] text-center font-semibold">{title}</span>
+            <Button type="button" variant="ghost" size="icon-sm" onClick={next} aria-label="Next">
+              <ChevronRightIcon className="size-4" />
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setCursor(new TZDate(new Date(), tz))}>
+              Today
+            </Button>
           </div>
 
-          <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeDialog() }}>
-            <DialogTrigger
-              render={
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => openCreate(new Date())}
-                  disabled={calendars.length === 0}
-                >
-                  <PlusIcon className="size-4" />
-                  New event
-                </Button>
-              }
-            />
-            {dialogOpen && calendars.length > 0 && (
-              <EventDialog
-                calendars={calendars}
-                calOwnerAliasMap={calOwnerAliasMap}
-                tz={tz}
-                editEvent={editTarget}
-                defaultDate={selectedDate}
-                defaultStartMins={defaultStartMins}
-                defaultEndMins={defaultEndMins}
-                onClose={closeDialog}
-                onCreated={(calId, event) => add(calId, event)}
-                onUpdated={(event) => apply({ action: 'UPDATED', event })}
-                onOccurrenceDeleted={(event) => apply({ action: 'UPDATED', event })}
-                onDeleted={(id) => {
-                  apply({ action: 'DELETED', event: { id } as GqlEvent })
-                }}
-              />
-            )}
-          </Dialog>
+          <div className="flex items-center gap-3">
+            {/* Calendar visibility toggles */}
+            <div className="hidden items-center gap-2 sm:flex flex-wrap">
+              {calendars.map((cal) => {
+                const hidden = hiddenCalendars.has(cal.id)
+                const label = (cal.owner?.id ? calOwnerAliasMap.get(cal.owner.id) ?? cal.owner.displayName : null) ?? cal.name
+                const chipColor = cal.owner?.accentColor ?? cal.color
+                return (
+                  <button
+                    key={cal.id}
+                    type="button"
+                    title={hidden ? `Show ${label}` : `Hide ${label}`}
+                    onClick={() => toggleCalendarVisibility(cal.id)}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs transition-all',
+                      hidden
+                        ? 'opacity-40 hover:opacity-70 border-border'
+                        : 'border-border hover:bg-accent',
+                    )}
+                  >
+                    <div
+                      className="size-2 rounded-full flex-shrink-0"
+                      style={{ backgroundColor: hidden ? 'var(--color-muted-foreground)' : chipColor }}
+                    />
+                    <span className={cn('text-xs', hidden ? 'text-muted-foreground line-through' : 'text-foreground')}>
+                      {label}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {eventDialog}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Grid */}
       {fetching && !data ? (
         <div className="grid grid-cols-7 gap-1">
-          {Array.from({ length: 35 }).map((_, i) => (
-            <Skeleton key={i} className="h-24 rounded-md" />
+          {Array.from({ length: isMobile ? 28 : 35 }).map((_, i) => (
+            <Skeleton key={i} className={cn('rounded-md', isMobile ? 'h-14' : 'h-24')} />
           ))}
         </div>
       ) : view === 'month' ? (
-        <MonthGrid
-          month={cursor}
-          expanded={expanded}
-          tz={tz}
-          onDayClick={(date) => {
-            setCursor(date)
-            setView('day')
-          }}
-          onEventClick={openPreview}
-        />
+        <div className={cn('flex flex-col', isMobile ? 'gap-0' : 'flex-1 min-h-0')}>
+          <MonthGrid
+            month={cursor}
+            expanded={expanded}
+            tz={tz}
+            isMobile={isMobile}
+            selectedDay={isMobile ? mobileDaySelectedStr : undefined}
+            onDayClick={(date) => {
+              if (isMobile) {
+                setMobileDaySelected(date)
+              } else {
+                setCursor(date)
+                setView('day')
+              }
+            }}
+            onEventClick={openPreview}
+          />
+          {isMobile && (
+            <MobileDayAgenda
+              date={mobileDaySelected}
+              expanded={expanded}
+              tz={tz}
+              onEventClick={openPreview}
+              onCreateEvent={() => openCreate(mobileDaySelected)}
+            />
+          )}
+        </div>
       ) : (
         <TimeGrid
           days={timeDays}
@@ -1776,20 +1994,92 @@ export function CalendarPage() {
         />
       )}
 
-      {/* Event preview popover */}
-      <Popover open={!!previewEvent} onOpenChange={(open) => { if (!open) closePreview() }}>
-        <PopoverPopup anchor={previewAnchor} side="bottom" align="start" sideOffset={8}>
-          {previewEvent && (
-            <EventPreview
-              event={previewEvent}
-              tz={tz}
-              calendarLabel={previewCalLabel}
-              onEdit={openEditFromPreview}
-              onClose={closePreview}
-            />
-          )}
-        </PopoverPopup>
-      </Popover>
+      {/* Mobile FAB */}
+      {isMobile && (
+        <>
+          {eventDialog}
+          <button
+            type="button"
+            onClick={() => openCreate(view === 'month' ? mobileDaySelected : cursor)}
+            disabled={calendars.length === 0}
+            aria-label="New event"
+            className="fixed right-4 z-40 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg active:scale-95 transition-transform disabled:opacity-50"
+            style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 76px)' }}
+          >
+            <PlusIcon className="size-6" />
+          </button>
+        </>
+      )}
+
+      {/* Event preview — bottom drawer on mobile, popover on desktop */}
+      {isMobile ? (
+        <Drawer open={!!previewEvent} onOpenChange={(open) => { if (!open) closePreview() }} position="bottom">
+          <DrawerPopup showBar>
+            <DrawerPanel scrollable={false}>
+              {previewEvent && (
+                <EventPreview
+                  event={previewEvent}
+                  tz={tz}
+                  calendarLabel={previewCalLabel}
+                  onEdit={openEditFromPreview}
+                  onClose={closePreview}
+                />
+              )}
+            </DrawerPanel>
+          </DrawerPopup>
+        </Drawer>
+      ) : (
+        <Popover open={!!previewEvent} onOpenChange={(open) => { if (!open) closePreview() }}>
+          <PopoverPopup anchor={previewAnchor} side="bottom" align="start" sideOffset={8}>
+            {previewEvent && (
+              <EventPreview
+                event={previewEvent}
+                tz={tz}
+                calendarLabel={previewCalLabel}
+                onEdit={openEditFromPreview}
+                onClose={closePreview}
+              />
+            )}
+          </PopoverPopup>
+        </Popover>
+      )}
+
+      {/* Mobile calendar filter drawer */}
+      {isMobile && (
+        <Drawer open={filterOpen} onOpenChange={setFilterOpen} position="bottom">
+          <DrawerPopup showBar>
+            <DrawerHeader>
+              <DrawerTitle>Calendars</DrawerTitle>
+            </DrawerHeader>
+            <DrawerPanel>
+              <div className="flex flex-col gap-1">
+                {calendars.map((cal) => {
+                  const hidden = hiddenCalendars.has(cal.id)
+                  const label = (cal.owner?.id ? calOwnerAliasMap.get(cal.owner.id) ?? cal.owner.displayName : null) ?? cal.name
+                  const chipColor = cal.owner?.accentColor ?? cal.color
+                  return (
+                    <button
+                      key={cal.id}
+                      type="button"
+                      onClick={() => toggleCalendarVisibility(cal.id)}
+                      className="flex items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-accent active:bg-accent transition-colors"
+                    >
+                      <div
+                        className={cn('size-3.5 rounded-full flex-shrink-0 transition-opacity', hidden ? 'opacity-30' : '')}
+                        style={{ backgroundColor: chipColor }}
+                      />
+                      <span className={cn('text-sm flex-1', hidden ? 'text-muted-foreground line-through' : 'text-foreground')}>
+                        {label}
+                      </span>
+                      <span className="text-xs text-muted-foreground">{hidden ? 'Hidden' : 'Visible'}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </DrawerPanel>
+          </DrawerPopup>
+        </Drawer>
+      )}
     </div>
   )
 }

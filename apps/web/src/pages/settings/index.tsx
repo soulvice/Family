@@ -1,23 +1,125 @@
-import { NavLink, Outlet } from 'react-router'
-import { CalendarIcon, DatabaseIcon, GlobeIcon, ImagesIcon, PaletteIcon, UsersIcon } from 'lucide-react'
+import { NavLink, Outlet, useLocation, Link } from 'react-router'
+import {
+  CalendarIcon, DatabaseIcon, GlobeIcon, ImagesIcon, PaletteIcon, UsersIcon,
+  ChevronRightIcon, ChevronLeftIcon,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/contexts/auth-context'
+import { useIsMobile } from '@/hooks/use-media-query'
+import { Navigate } from 'react-router'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+
+function useSettingsNav(isOwner: boolean) {
+  return [
+    { label: 'Family', href: '/settings/family', icon: UsersIcon, description: 'Members, roles & permissions' },
+    { label: 'Locale', href: '/settings/locale', icon: GlobeIcon, description: 'Language, timezone & date format' },
+    { label: 'Appearance', href: '/settings/appearance', icon: PaletteIcon, description: 'Theme & dashboard preferences' },
+    ...(isOwner ? [
+      { label: 'Calendars', href: '/settings/calendars', icon: CalendarIcon, description: 'Manage shared calendars' },
+      { label: 'Storage', href: '/settings/storage', icon: DatabaseIcon, description: 'S3 file storage configuration' },
+      { label: 'Immich', href: '/settings/immich', icon: ImagesIcon, description: 'Photo library integration' },
+    ] : []),
+  ]
+}
+
+// ─── Mobile settings menu (root /settings on mobile) ─────────────────────────
+
+function MobileSettingsMenu() {
+  const { user } = useAuth()
+  const isOwner = user?.memberships?.some((m) => m.role === 'OWNER') ?? false
+  const nav = useSettingsNav(isOwner)
+
+  const displayName = user?.memberships?.[0]?.alias ?? user?.displayName ?? ''
+  const email = user?.email ?? ''
+  const initials = displayName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2) || '?'
+  const accentColor = user?.accentColor ?? '#6366f1'
+  const avatarUrl = user?.avatarUrl
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Profile card */}
+      <div className="flex items-center gap-4 rounded-2xl border bg-card px-4 py-4">
+        <div
+          className="rounded-full p-0.5 shrink-0"
+          style={{ boxShadow: `0 0 0 2px ${accentColor}` }}
+        >
+          <Avatar className="size-14">
+            {avatarUrl && <AvatarImage src={avatarUrl} alt={displayName} />}
+            <AvatarFallback
+              className="text-base font-semibold"
+              style={{ backgroundColor: `${accentColor}22`, color: accentColor }}
+            >
+              {initials}
+            </AvatarFallback>
+          </Avatar>
+        </div>
+        <div className="min-w-0">
+          <p className="font-semibold truncate">{displayName}</p>
+          {email && <p className="text-sm text-muted-foreground truncate">{email}</p>}
+        </div>
+      </div>
+
+      {/* Settings list */}
+      <div className="flex flex-col overflow-hidden rounded-2xl border divide-y">
+        {nav.map(({ label, href, icon: Icon, description }) => (
+          <Link
+            key={href}
+            to={href}
+            className="flex items-center gap-3.5 bg-card px-4 py-3.5 active:bg-accent transition-colors"
+          >
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+              <Icon className="size-4 text-foreground" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium">{label}</p>
+              <p className="text-xs text-muted-foreground truncate">{description}</p>
+            </div>
+            <ChevronRightIcon className="size-4 text-muted-foreground/60 shrink-0" />
+          </Link>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ─── Smart index route: menu on mobile, redirect on desktop ──────────────────
+
+export function SettingsIndexRoute() {
+  const isMobile = useIsMobile()
+  if (!isMobile) return <Navigate to="/settings/family" replace />
+  return <MobileSettingsMenu />
+}
+
+// ─── Settings layout ──────────────────────────────────────────────────────────
 
 export function SettingsLayout() {
   const { user } = useAuth()
+  const isMobile = useIsMobile()
+  const location = useLocation()
   const isOwner = user?.memberships?.some((m) => m.role === 'OWNER') ?? false
+  const nav = useSettingsNav(isOwner)
 
-  const settingsNav = [
-    { label: 'Family', href: '/settings/family', icon: UsersIcon },
-    { label: 'Locale', href: '/settings/locale', icon: GlobeIcon },
-    { label: 'Appearance', href: '/settings/appearance', icon: PaletteIcon },
-    ...(isOwner ? [
-      { label: 'Calendars', href: '/settings/calendars', icon: CalendarIcon },
-      { label: 'Storage', href: '/settings/storage', icon: DatabaseIcon },
-      { label: 'Immich', href: '/settings/immich', icon: ImagesIcon },
-    ] : []),
-  ]
+  const isIndex = location.pathname === '/settings' || location.pathname === '/settings/'
 
+  // Mobile: no sidebar — just the sub-page content with a back button when drilling in
+  if (isMobile) {
+    return (
+      <div className="flex flex-col gap-4">
+        {!isIndex && (
+          <Link
+            to="/settings"
+            className="flex items-center gap-1 self-start text-sm font-medium text-muted-foreground hover:text-foreground transition-colors -ml-1"
+          >
+            <ChevronLeftIcon className="size-4" />
+            Settings
+          </Link>
+        )}
+        <Outlet />
+      </div>
+    )
+  }
+
+  // Desktop: classic sidebar + content layout
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -27,7 +129,7 @@ export function SettingsLayout() {
 
       <div className="flex gap-6">
         <nav className="flex w-44 shrink-0 flex-col gap-0.5">
-          {settingsNav.map(({ label, href, icon: Icon }) => (
+          {nav.map(({ label, href, icon: Icon }) => (
             <NavLink
               key={href}
               to={href}

@@ -47,7 +47,7 @@ import { DashboardPage } from '@/pages/dashboard'
 import { CalendarPage } from '@/pages/calendar'
 import { RemindersPage } from '@/pages/reminders'
 import { ChoresPage } from '@/pages/chores'
-import { SettingsLayout } from '@/pages/settings/index'
+import { SettingsLayout, SettingsIndexRoute } from '@/pages/settings/index'
 import { FamilySettingsPage } from '@/pages/settings/family'
 import { LocaleSettingsPage } from '@/pages/settings/locale'
 import { AppearanceSettingsPage } from '@/pages/settings/appearance'
@@ -178,7 +178,7 @@ export const router = createBrowserRouter([
             path: '/settings',
             element: <SettingsLayout />,
             children: [
-              { index: true, element: <Navigate to="/settings/family" replace /> },
+              { index: true, element: <SettingsIndexRoute /> },
               { path: 'family', element: <FamilySettingsPage /> },
               { path: 'locale', element: <LocaleSettingsPage /> },
               { path: 'appearance', element: <AppearanceSettingsPage /> },
