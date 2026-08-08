@@ -251,7 +251,10 @@ html {
     overscroll-behavior: none;
     }
   body {
-    @apply bg-background text-foreground;
+    /* Use sidebar color (same as MobileNav bg-sidebar) so any gap in the home
+     * indicator zone on iOS standalone PWA blends with the nav bar — bg-background
+     * (white) would show as an ugly white strip below the tinted nav. */
+    @apply bg-sidebar text-foreground;
     height: 100dvh;
     overflow: hidden;
     overscroll-behavior: none;
