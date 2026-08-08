@@ -8,7 +8,7 @@ import {
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
 import {
   PlusIcon, CheckIcon, ClockIcon, XIcon, StarIcon,
-  PencilIcon, Trash2Icon, Crown, Eraser, Undo2,
+  PencilIcon, Trash2Icon, Crown, Eraser, Undo2, UserPlusIcon, ChevronsUpIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -17,6 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Empty, EmptyDescription } from '@/components/ui/empty'
 import { toastManager } from '@/components/ui/toast'
 import { Dialog, DialogClose, DialogPopup, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { Drawer, DrawerPopup } from '@/components/ui/drawer'
 import { Field, FieldLabel, FieldError } from '@/components/ui/field'
 import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
@@ -297,7 +298,7 @@ const CardContent = memo(function CardContent({
           </div>
         )}
 
-        {isOwn && ((isPending && onComplete) || (isRejected && onRetry)) && (
+        {(isOwn || isPrivileged) && ((isPending && onComplete) || (isRejected && onRetry)) && (
           <Button
             type="button"
             size="sm"
@@ -307,7 +308,9 @@ const CardContent = memo(function CardContent({
             loading={busy === 'done'}
           >
             <CheckIcon className="size-3.5" />
-            {isRejected ? 'Try again!' : "I'm done!"}
+            {isRejected
+              ? (isOwn ? 'Try again!' : 'Mark retry')
+              : (isOwn ? "I'm done!" : 'Mark done')}
           </Button>
         )}
 
@@ -671,6 +674,299 @@ const MemberColumn = memo(function MemberColumn({
   )
 })
 
+// ─── Mobile assign drawer ─────────────────────────────────────────────────────
+
+function AssignDrawer({
+  chore,
+  members,
+  open,
+  onClose,
+  onAssign,
+}: {
+  chore: GqlChoreDetail | null
+  members: Member[]
+  open: boolean
+  onClose: () => void
+  onAssign: (choreId: string, memberId: string) => Promise<void>
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+
+  async function assign(memberId: string) {
+    if (!chore) return
+    setBusy(memberId)
+    try { await onAssign(chore.id, memberId); onClose() }
+    finally { setBusy(null) }
+  }
+
+  return (
+    <Drawer open={open} onOpenChange={(o) => { if (!o) onClose() }} position="bottom">
+      <DrawerPopup showBar showCloseButton={false}>
+        <div className="px-5 pb-2 pt-1">
+          <p className="text-sm font-semibold text-foreground truncate">Assign "{chore?.title}"</p>
+        </div>
+        <div className="flex flex-col px-3 pb-4">
+          {members.map((member) => {
+            const name = member.alias ?? member.user.displayName
+            const initials = name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+            return (
+              <button
+                key={member.user.id}
+                type="button"
+                onClick={() => assign(member.user.id)}
+                disabled={busy !== null}
+                className="flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-accent transition-colors"
+              >
+                <Avatar className="size-8 shrink-0">
+                  {member.user.avatarUrl && <AvatarImage src={member.user.avatarUrl} alt={name} />}
+                  <AvatarFallback className="text-xs text-white font-bold" style={{ backgroundColor: member.user.accentColor }}>
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="flex-1 text-sm font-medium text-left">{name}</span>
+                {busy === member.user.id && (
+                  <span className="text-xs text-muted-foreground">Assigning…</span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      </DrawerPopup>
+    </Drawer>
+  )
+}
+
+// ─── Mobile tabbed view ───────────────────────────────────────────────────────
+
+function MobileChoreView({
+  family,
+  poolChores,
+  currentUserId,
+  isPrivileged,
+  onAssign,
+  onComplete,
+  onRetry,
+  onApprove,
+  onReject,
+  onRevoke,
+  onEdit,
+  onDeleteChore,
+}: {
+  family: GqlFamilyForChores
+  poolChores: GqlChoreDetail[]
+  currentUserId: string
+  isPrivileged: boolean
+  onAssign: (choreId: string, memberId: string) => Promise<void>
+  onComplete: (id: string) => Promise<void>
+  onRetry: (id: string) => Promise<void>
+  onApprove: (id: string) => Promise<void>
+  onReject: (id: string) => Promise<void>
+  onRevoke: (id: string) => Promise<void>
+  onEdit: (c: GqlChoreDetail) => void
+  onDeleteChore: () => void
+}) {
+  const defaultMember = family.members.find((m) => m.user.id === currentUserId)?.user.id
+    ?? family.members[0]?.user.id ?? ''
+  const [activeTab, setActiveTab] = useState<string>(defaultMember)
+  const [assignTarget, setAssignTarget] = useState<GqlChoreDetail | null>(null)
+  const [poolOpen, setPoolOpen] = useState(false)
+  const [, deleteChore] = useMutation(DELETE_CHORE_MUTATION)
+
+  const activeMember = family.members.find((m) => m.user.id === activeTab)
+
+  const memberAssignments = useMemo(() => {
+    if (!activeMember) return { active: [], approved: [] }
+    const active: Array<{ chore: GqlChoreDetail; assignment: GqlChoreAssignmentDetail }> = []
+    const approved: Array<{ chore: GqlChoreDetail; assignment: GqlChoreAssignmentDetail }> = []
+    for (const chore of family.chores) {
+      for (const a of chore.assignments) {
+        if (a.assignee.id !== activeMember.user.id) continue
+        if (a.status === 'PENDING' || a.status === 'COMPLETED' || a.status === 'REJECTED') active.push({ chore, assignment: a })
+        else if (a.status === 'APPROVED') approved.push({ chore, assignment: a })
+      }
+    }
+    const order = { PENDING: 0, REJECTED: 1, COMPLETED: 2, APPROVED: 3 }
+    active.sort((a, b) => order[a.assignment.status] - order[b.assignment.status])
+    approved.sort((a, b) =>
+      new Date(b.assignment.approvedAt ?? '').getTime() - new Date(a.assignment.approvedAt ?? '').getTime(),
+    )
+    return { active, approved: approved.slice(0, 3) }
+  }, [family.chores, activeMember])
+
+  async function handleDelete(chore: GqlChoreDetail) {
+    const res = await deleteChore({ id: chore.id })
+    if (res.error) toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Delete failed' })
+    else { toastManager.add({ title: 'Chore deleted' }); onDeleteChore() }
+  }
+
+  function openAssign(chore: GqlChoreDetail) {
+    setPoolOpen(false)
+    setAssignTarget(chore)
+  }
+
+  return (
+    <div className="md:hidden flex flex-col gap-4">
+      {/* Face grid — members only */}
+      <div className="grid grid-cols-5 gap-2">
+        {family.members.map((member) => {
+          const name = member.alias ?? member.user.displayName
+          const firstName = name.split(' ')[0]!
+          const initials = name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+          const isActive = activeTab === member.user.id
+          const pendingCount = family.chores.reduce((n, chore) =>
+            n + chore.assignments.filter((a) =>
+              a.assignee.id === member.user.id &&
+              (a.status === 'PENDING' || a.status === 'REJECTED' || a.status === 'COMPLETED'),
+            ).length, 0,
+          )
+          return (
+            <button
+              key={member.user.id}
+              type="button"
+              onClick={() => setActiveTab(member.user.id)}
+              className="flex flex-col items-center gap-1 rounded-xl p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <div className="relative">
+                <Avatar
+                  className="size-12 border-2 transition-all"
+                  style={{ borderColor: isActive ? member.user.accentColor : 'transparent' }}
+                >
+                  {member.user.avatarUrl && <AvatarImage src={member.user.avatarUrl} alt={name} />}
+                  <AvatarFallback
+                    className="text-sm font-semibold"
+                    style={{ backgroundColor: `${member.user.accentColor}22`, color: member.user.accentColor }}
+                  >
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                {pendingCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-destructive text-white text-[9px] font-bold flex items-center justify-center px-1 leading-none">
+                    {pendingCount}
+                  </span>
+                )}
+              </div>
+              <span className={cn(
+                'text-[10px] font-medium text-center leading-tight',
+                isActive ? 'text-foreground' : 'text-muted-foreground',
+              )}>{firstName}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Pool tray trigger — privileged only, shown when there are unassigned chores */}
+      {isPrivileged && poolChores.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setPoolOpen(true)}
+          className="flex items-center gap-2.5 w-full px-4 py-3 rounded-xl bg-muted/60 border border-dashed border-border hover:bg-muted transition-colors"
+        >
+          <ChevronsUpIcon className="size-4 text-muted-foreground shrink-0" />
+          <span className="flex-1 text-left text-sm text-muted-foreground">
+            {poolChores.length} unassigned {poolChores.length === 1 ? 'chore' : 'chores'} in pool
+          </span>
+          <span className="min-w-[20px] h-5 rounded-full bg-destructive text-white text-[9px] font-bold flex items-center justify-center px-1.5 leading-none">
+            {poolChores.length}
+          </span>
+        </button>
+      )}
+
+      {/* Member chores */}
+      {activeMember && (
+        <div className="flex flex-col gap-3">
+          {memberAssignments.active.length === 0 && memberAssignments.approved.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-12 gap-2 text-center">
+              <CheckIcon className="size-8 text-muted-foreground/30" />
+              <p className="text-sm text-muted-foreground">No chores assigned</p>
+            </div>
+          )}
+          {memberAssignments.active.map(({ chore, assignment }) => (
+            <CardContent
+              key={assignment.id}
+              chore={chore}
+              assignment={assignment}
+              isOwn={assignment.assignee.id === currentUserId}
+              isPrivileged={isPrivileged}
+              onComplete={onComplete}
+              onRetry={onRetry}
+              onApprove={onApprove}
+              onReject={onReject}
+              onRevoke={onRevoke}
+            />
+          ))}
+          {memberAssignments.approved.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1">Done</span>
+              {memberAssignments.approved.map(({ chore, assignment }) => (
+                <CardContent
+                  key={assignment.id}
+                  chore={chore}
+                  assignment={assignment}
+                  isOwn={assignment.assignee.id === currentUserId}
+                  isPrivileged={isPrivileged}
+                  onComplete={onComplete}
+                  onRetry={onRetry}
+                  onApprove={onApprove}
+                  onReject={onReject}
+                  onRevoke={onRevoke}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Pool bottom drawer */}
+      <Drawer open={poolOpen} onOpenChange={setPoolOpen} position="bottom">
+        <DrawerPopup showBar showCloseButton={false}>
+          <div className="flex items-center justify-between px-5 pb-3 pt-1">
+            <span className="text-sm font-semibold text-foreground">Unassigned chores</span>
+            <span className="text-xs text-muted-foreground">{poolChores.length} in pool</span>
+          </div>
+          <div className="flex flex-col gap-3 px-4 pb-5 max-h-[60vh] overflow-y-auto">
+            {poolChores.map((chore) => (
+              <div key={chore.id} className="flex flex-col gap-1.5">
+                <CardContent chore={chore} isOwn={false} isPrivileged={false} />
+                <div className="flex gap-1.5">
+                  <Button
+                    type="button" size="sm" variant="outline"
+                    className="flex-1 text-xs"
+                    onClick={() => openAssign(chore)}
+                  >
+                    <UserPlusIcon className="size-3.5" /> Assign
+                  </Button>
+                  <Button
+                    type="button" size="icon-sm" variant="outline"
+                    onClick={() => { setPoolOpen(false); onEdit(chore) }} aria-label="Edit"
+                  >
+                    <PencilIcon className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button" size="icon-sm" variant="outline"
+                    onClick={() => handleDelete(chore)}
+                    className="text-muted-foreground hover:text-destructive"
+                    aria-label="Delete"
+                  >
+                    <Trash2Icon className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </DrawerPopup>
+      </Drawer>
+
+      {/* Assign drawer */}
+      <AssignDrawer
+        chore={assignTarget}
+        members={family.members}
+        open={assignTarget !== null}
+        onClose={() => setAssignTarget(null)}
+        onAssign={onAssign}
+      />
+    </div>
+  )
+}
+
 // ─── Kanban board ─────────────────────────────────────────────────────────────
 
 function KanbanBoard({
@@ -766,6 +1062,12 @@ function KanbanBoard({
     }
   }, [revokeApproval, refetch])
 
+  const handleAssign = useCallback(async (choreId: string, memberId: string) => {
+    const res = await assignChore({ choreId, assigneeId: memberId })
+    if (res.error) toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Assign failed' })
+    else refetch({ requestPolicy: 'network-only' })
+  }, [assignChore, refetch])
+
   // Drag overlay source data
   const activeChore = activeId?.startsWith('chore-')
     ? family.chores.find((c) => c.id === (activeDataRef.current.choreId as string))
@@ -823,7 +1125,21 @@ function KanbanBoard({
 
   return (
     <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4 pb-4">
+      <MobileChoreView
+        family={family}
+        poolChores={poolChores}
+        currentUserId={currentUserId}
+        isPrivileged={isPrivileged}
+        onAssign={handleAssign}
+        onComplete={handleComplete}
+        onRetry={handleRetry}
+        onApprove={handleApprove}
+        onReject={handleReject}
+        onRevoke={handleRevoke}
+        onEdit={onEditChore}
+        onDeleteChore={() => refetch({ requestPolicy: 'network-only' })}
+      />
+      <div className="hidden md:grid grid-cols-3 gap-4 pb-4">
         <PoolColumn
           chores={poolChores}
           isPrivileged={isPrivileged}
@@ -955,8 +1271,8 @@ export function ChoresPage() {
 
   if (fetching && !data) {
     return (
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4 pb-4">
-        {[0, 1, 2, 3].map((i) => (
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pb-4">
+        {[0, 1, 2].map((i) => (
           <div key={i} className="flex flex-col gap-2 min-w-0">
             <Skeleton className="h-5 w-24" />
             <Skeleton className="h-[300px] rounded-xl" />
