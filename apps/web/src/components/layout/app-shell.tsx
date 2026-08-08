@@ -44,11 +44,12 @@ export function AppShell() {
     <ToastProvider>
       <AnchoredToastProvider>
         {/*
-         * height: 100dvh as an inline style beats every Tailwind class including the
-         * component's own min-h-svh. This pins the document to exactly the viewport
-         * height so it never scrolls.
+         * position:fixed + inset:0 anchors the layout to the exact viewport edges
+         * regardless of iOS unit quirks (dvh vs svh), rubber-banding, or the
+         * component's own min-h-svh class — nothing can make it taller than the
+         * visible screen. Safe-area insets still work inside.
          */}
-        <SidebarProvider style={{ height: '100dvh' }} defaultOpen={defaultOpen}>
+        <SidebarProvider style={{ position: 'fixed', inset: 0 }} defaultOpen={defaultOpen}>
           <AppSidebar />
           <SidebarInset className="min-w-0 overflow-hidden">
 
