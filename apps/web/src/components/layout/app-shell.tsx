@@ -47,10 +47,7 @@ export function AppShell() {
           <AppSidebar />
           <SidebarInset className="min-w-0 overflow-x-hidden">
 
-            <header
-              className="flex shrink-0 items-end border-b bg-sidebar px-4 md:bg-transparent"
-              style={{ paddingTop: 'env(safe-area-inset-top)' }}
-            >
+            <header className="flex shrink-0 items-end border-b bg-sidebar px-4 md:bg-transparent">
               <div className="flex h-12 w-full items-center gap-2">
                 <SidebarTrigger className="hidden md:flex" />
                 <span className="font-semibold text-sm md:hidden">{pageTitle}</span>
@@ -81,10 +78,7 @@ export function AppShell() {
              */}
             <main
               className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 sm:pt-6 md:pb-6"
-              style={{
-                overscrollBehavior: 'contain',
-                paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 64px + 1rem)',
-              }}
+              style={{ overscrollBehavior: 'contain', paddingBottom: 'calc(64px + 1rem)' }}
             >
               <Outlet />
             </main>
