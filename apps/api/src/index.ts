@@ -2,6 +2,7 @@ import 'dotenv/config'
 import Fastify, { type FastifyRequest, type FastifyReply } from 'fastify'
 import cors from '@fastify/cors'
 import websocket from '@fastify/websocket'
+import pino from 'pino'
 import { createYoga } from 'graphql-yoga'
 import { makeServer as makeGqlWsServer } from 'graphql-ws'
 import { schema } from './graphql/schema.js'
@@ -9,9 +10,11 @@ import { createContext, createWsContext } from './context.js'
 import { registerDavRoutes } from './dav/index.js'
 import { registerAssetRoutes } from './asset.js'
 import { registerImmichRoutes } from './immich.js'
+import { registerLogRoutes } from './logs.js'
 import { db } from '@family/db'
 import type { DbFile } from '@family/db'
 import { reconfigureS3, deleteObject } from './s3/index.js'
+import { serverLogStream } from './logger.js'
 
 // Apply any S3 config overrides stored in the DB (set via admin settings UI).
 // Falls back to env vars (already loaded into the s3 module defaults) when no DB row exists.
@@ -31,11 +34,19 @@ import { reconfigureS3, deleteObject } from './s3/index.js'
 const PORT = Number(process.env.PORT ?? 6767)
 const isDev = process.env.NODE_ENV !== 'production'
 
-const app = Fastify({
-  logger: isDev
-    ? { level: 'debug', transport: { target: 'pino-pretty' } }
-    : { level: 'info' },
-})
+// In dev: log to stdout (pretty) + file. In prod: file only.
+const fileLogger = pino({ level: isDev ? 'debug' : 'info' }, serverLogStream)
+const logger = isDev
+  ? pino(
+      { level: 'debug' },
+      pino.multistream([
+        { stream: pino.transport({ target: 'pino-pretty' }), level: 'debug' },
+        { stream: serverLogStream, level: 'info' },
+      ]),
+    )
+  : fileLogger
+
+const app = Fastify({ logger })
 
 await app.register(cors, { origin: true, credentials: true })
 await app.register(websocket)
@@ -134,6 +145,7 @@ app.get('/health', async () => ({ ok: true }))
 await registerDavRoutes(app)
 await registerAssetRoutes(app)
 await registerImmichRoutes(app)
+await registerLogRoutes(app)
 
 try {
   await app.listen({ port: PORT, host: '0.0.0.0' })

@@ -1094,15 +1094,20 @@ export function FilesPage() {
         const uploadUrl = result.data?.requestUpload?.uploadUrl as string | undefined
         if (uploadUrl) {
           try {
-            await fetch(uploadUrl, {
+            const res = await fetch(uploadUrl, {
               method: 'PUT',
               body: file,
               headers: { 'Content-Type': mimeType },
+              credentials: 'include',
             })
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
             toastManager.add({ title: `"${file.name}" uploaded` })
             successCount++
-          } catch {
-            toastManager.add({ title: `Upload failed for "${file.name}"` })
+          } catch (err) {
+            toastManager.add({
+              title: `Upload failed for "${file.name}"`,
+              description: err instanceof Error ? err.message : undefined,
+            })
           }
         }
       }

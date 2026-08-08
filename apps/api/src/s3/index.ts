@@ -63,6 +63,16 @@ export async function deleteObject(key: string): Promise<void> {
   await s3.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }))
 }
 
+export async function uploadStream(key: string, body: Readable, contentType: string, contentLength: number): Promise<void> {
+  await s3.send(new PutObjectCommand({
+    Bucket: config.bucket,
+    Key: key,
+    Body: body,
+    ContentType: contentType,
+    ContentLength: contentLength,
+  }))
+}
+
 export interface S3ObjectStream {
   body: Readable
   contentType: string

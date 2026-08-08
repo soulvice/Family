@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useLocation, Link } from 'react-router'
 import {
   CalendarIcon, DatabaseIcon, GlobeIcon, ImagesIcon, PaletteIcon, UsersIcon,
-  ChevronRightIcon, ChevronLeftIcon,
+  ChevronRightIcon, ChevronLeftIcon, ScrollTextIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/contexts/auth-context'
@@ -18,6 +18,7 @@ function useSettingsNav(isOwner: boolean) {
       { label: 'Calendars', href: '/settings/calendars', icon: CalendarIcon, description: 'Manage shared calendars' },
       { label: 'Storage', href: '/settings/storage', icon: DatabaseIcon, description: 'S3 file storage configuration' },
       { label: 'Immich', href: '/settings/immich', icon: ImagesIcon, description: 'Photo library integration' },
+      { label: 'Logs', href: '/settings/logs', icon: ScrollTextIcon, description: 'Server and client application logs' },
     ] : []),
   ]
 }

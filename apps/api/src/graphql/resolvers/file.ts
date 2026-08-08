@@ -210,8 +210,7 @@ export const fileResolvers = {
         .run(id, familyId, folderId ?? null, user.id, name, key, getBucket(), size, mimeType)
 
       const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
-      const uploadUrl = await presignedPutUrl(key, mimeType)
-      return { file: { ...file, downloadUrl: `/asset/file/${id}` }, uploadUrl }
+      return { file: { ...file, downloadUrl: `/asset/file/${id}` }, uploadUrl: `/upload/${id}` }
     },
 
     deleteFile: async (_: unknown, { id }: { id: string }, ctx: Context) => {

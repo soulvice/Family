@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation } from 'react-router'
+import { logger } from '@/lib/logger'
 import { useAuth } from '@/contexts/auth-context'
 import { AppShell } from '@/components/layout/app-shell'
 import { RouteErrorBoundary } from '@/components/route-error-boundary'
@@ -54,6 +55,7 @@ import { AppearanceSettingsPage } from '@/pages/settings/appearance'
 import { CalendarsSettingsPage } from '@/pages/settings/calendars'
 import { S3SettingsPage } from '@/pages/settings/s3'
 import { ImmichSettingsPage } from '@/pages/settings/immich'
+import { LogsSettingsPage } from '@/pages/settings/logs'
 import { PhotosPage } from '@/pages/photos'
 import { MemberProfilePage } from '@/pages/member-profile'
 import { HealthPage } from '@/pages/health'
@@ -187,6 +189,7 @@ export const router = createBrowserRouter([
               { path: 'calendars', element: <CalendarsSettingsPage /> },
               { path: 'storage', element: <S3SettingsPage /> },
               { path: 'immich', element: <ImmichSettingsPage /> },
+              { path: 'logs', element: <LogsSettingsPage /> },
             ],
           },
           { path: '*', element: <ComingSoonPage /> },
@@ -195,3 +198,9 @@ export const router = createBrowserRouter([
     ],
   },
 ])
+
+router.subscribe((state) => {
+  if (state.navigation.state === 'idle' && state.location) {
+    logger.info('Navigation', { path: state.location.pathname })
+  }
+})

@@ -1350,7 +1350,6 @@ export interface GqlFile {
   mimeType: string
   downloadUrl: string
   createdAt: string
-  updatedAt: string
   expiresAt: string | null
   deletedAt: string | null
   hasPassword: boolean
@@ -1375,7 +1374,7 @@ export interface GqlFolder {
 }
 
 const FILE_FIELDS = `
-  id name size mimeType downloadUrl createdAt updatedAt expiresAt deletedAt hasPassword
+  id name size mimeType downloadUrl createdAt expiresAt deletedAt hasPassword
   uploadedBy { id displayName avatarUrl }
   folder { id name }
   restrictedToMember { id displayName avatarUrl }

@@ -1,9 +1,10 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { db } from '@family/db'
 import type { DbUser, DbFile, DbMedication } from '@family/db'
-import { streamObject } from './s3/index.js'
+import { streamObject, uploadStream, getBucket } from './s3/index.js'
 import { verifyAccessToken } from './auth/jwt.js'
 import { parseCookieHeader, REFRESH_COOKIE } from './context.js'
+import type { Readable } from 'node:stream'
 
 function authUser(request: FastifyRequest): DbUser | null {
   const auth = request.headers.authorization
@@ -41,6 +42,27 @@ async function sendAsset(reply: FastifyReply, key: string) {
 }
 
 export async function registerAssetRoutes(app: FastifyInstance) {
+  // File upload — proxied through API to avoid S3 CORS issues.
+  // Scoped plugin so the catch-all content-type parser only applies here.
+  app.register(async (sub) => {
+    // Pass body through as a raw stream without buffering
+    sub.addContentTypeParser('*', (_req, payload, done) => done(null, payload))
+
+    sub.put<{ Params: { fileId: string } }>('/upload/:fileId', { bodyLimit: 2 * 1024 * 1024 * 1024 }, async (request, reply) => {
+      const caller = authUser(request)
+      if (!caller) return reply.status(401).send({ error: 'Unauthorized' })
+
+      const file = db.prepare('SELECT * FROM files WHERE id = ?').get(request.params.fileId) as unknown as DbFile | null
+      if (!file) return reply.status(404).send({ error: 'Not found' })
+
+      const member = db.prepare('SELECT role FROM family_members WHERE family_id = ? AND user_id = ?').get(file.family_id, caller.id)
+      if (!member) return reply.status(403).send({ error: 'Forbidden' })
+
+      await uploadStream(file.s3_key, request.body as Readable, file.mime_type, file.size)
+      return reply.send({ ok: true })
+    })
+  })
+
   // Avatar — no auth required; UUIDs are unguessable and avatars are non-sensitive
   app.get('/asset/avatar/:userId', async (request: FastifyRequest<{ Params: { userId: string } }>, reply: FastifyReply) => {
     const user = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(request.params.userId) as { avatar_url: string | null } | null
