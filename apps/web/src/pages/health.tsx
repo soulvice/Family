@@ -266,11 +266,11 @@ function MedicationFormDialog({ open, onClose, familyId, existing, onSaved }: {
 
 // ─── Assign medication dialog ─────────────────────────────────────────────────
 
-function AssignMedicationDialog({ open, onClose, familyId, medication, members, existing, onSaved }: {
+function AssignMedicationDialog({ open, onClose, familyId, medication, members, existing, defaultMemberId, onSaved }: {
   open: boolean; onClose: () => void; familyId: string; medication: GqlMedication
-  members: FamilyMember[]; existing?: GqlMedicationAssignment; onSaved: () => void
+  members: FamilyMember[]; existing?: GqlMedicationAssignment; defaultMemberId?: string; onSaved: () => void
 }) {
-  const [memberId, setMemberId] = useState(existing?.member.id ?? '')
+  const [memberId, setMemberId] = useState(existing?.member.id ?? defaultMemberId ?? '')
   const [dosageAmount, setDosageAmount] = useState(existing?.dosageAmount ?? '')
   const [scheduleType, setScheduleType] = useState<'SCHEDULED' | 'PRN'>(existing?.scheduleType ?? 'PRN')
   const [scheduleTimes, setScheduleTimes] = useState(existing?.scheduleTimes?.join(', ') ?? '')
@@ -309,7 +309,7 @@ function AssignMedicationDialog({ open, onClose, familyId, medication, members, 
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-3">
-              {!existing && (
+              {!existing && !defaultMemberId && (
                 <Field>
                   <FieldLabel>Member *</FieldLabel>
                   <Select value={memberId} onValueChange={(v) => setMemberId(v ?? '')} items={members.map(m => ({ label: m.alias ?? m.displayName, value: m.id }))}>
@@ -441,8 +441,8 @@ function LogMetricDialog({ open, onClose, memberId, familyId, metricType, onLogg
 
 // ─── Record dose dialog ───────────────────────────────────────────────────────
 
-function RecordDoseDialog({ open, onClose, members, medications, onLogged }: {
-  open: boolean; onClose: () => void
+function RecordDoseDialog({ open, onClose, familyId, members, medications, onLogged }: {
+  open: boolean; onClose: () => void; familyId: string
   members: FamilyMember[]; medications: GqlMedication[]; onLogged: () => void
 }) {
   const [memberId, setMemberId] = useState('')
@@ -451,6 +451,7 @@ function RecordDoseDialog({ open, onClose, members, medications, onLogged }: {
   const [givenAt, setGivenAt] = useState(nowIso())
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
+  const [assignMed, setAssignMed] = useState<GqlMedication | null>(null)
   const [, logDose] = useMutation(LOG_MEDICATION_DOSE_MUTATION)
 
   function reset() {
@@ -462,6 +463,11 @@ function RecordDoseDialog({ open, onClose, members, medications, onLogged }: {
 
   const memberAssignments = useMemo(() =>
     memberId ? medications.flatMap(m => m.assignments).filter(a => a.member.id === memberId && a.active) : []
+  , [memberId, medications])
+
+  // Medications from the library not yet actively assigned to this member
+  const unassigned = useMemo(() =>
+    memberId ? medications.filter(m => !m.assignments.some(a => a.member.id === memberId && a.active)) : []
   , [memberId, medications])
 
   async function handleSave(e: React.FormEvent) {
@@ -476,49 +482,59 @@ function RecordDoseDialog({ open, onClose, members, medications, onLogged }: {
   }
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose() }}>
-      <DialogPopup className="w-full max-w-sm">
-        <Form onSubmit={handleSave} className="contents">
-          <DialogHeader>
-            <DialogTitle>Record dose</DialogTitle>
-            <DialogDescription className="sr-only">Record a medication dose for a family member</DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <div className="flex flex-col gap-5">
-              {/* Step 1: member */}
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Who took it?</p>
-                <div className="grid grid-cols-5 gap-1">
-                  {members.map((member) => {
-                    const name = member.alias ?? member.displayName
-                    const firstName = name.split(' ')[0]!
-                    const inits = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-                    const isSelected = memberId === member.id
-                    return (
-                      <button
-                        key={member.id} type="button"
-                        onClick={() => { setMemberId(member.id); setAssignmentId(''); setAmount('') }}
-                        className="flex flex-col items-center gap-1 rounded-xl p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Avatar className="size-10 border-2 transition-all" style={{ borderColor: isSelected ? member.accentColor : 'transparent' }}>
-                          {member.avatarUrl && <AvatarImage src={member.avatarUrl} alt={name} />}
-                          <AvatarFallback className="text-xs font-semibold" style={{ backgroundColor: `${member.accentColor}22`, color: member.accentColor }}>{inits}</AvatarFallback>
-                        </Avatar>
-                        <span className={cn('text-[10px] font-medium leading-tight', isSelected ? 'text-foreground' : 'text-muted-foreground')}>{firstName}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* Step 2: medication */}
-              {memberId && (
+    <>
+      {assignMed && (
+        <AssignMedicationDialog
+          open
+          familyId={familyId}
+          medication={assignMed}
+          members={members}
+          defaultMemberId={memberId}
+          onClose={() => setAssignMed(null)}
+          onSaved={() => { onLogged(); setAssignMed(null) }}
+        />
+      )}
+      <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose() }}>
+        <DialogPopup className="w-full max-w-sm">
+          <Form onSubmit={handleSave} className="contents">
+            <DialogHeader>
+              <DialogTitle>Record dose</DialogTitle>
+              <DialogDescription className="sr-only">Record a medication dose for a family member</DialogDescription>
+            </DialogHeader>
+            <DialogPanel>
+              <div className="flex flex-col gap-5">
+                {/* Step 1: member */}
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Which medication?</p>
-                  {memberAssignments.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No active medications for this member.</p>
-                  ) : (
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Who took it?</p>
+                  <div className="grid grid-cols-5 gap-1">
+                    {members.map((member) => {
+                      const name = member.alias ?? member.displayName
+                      const firstName = name.split(' ')[0]!
+                      const inits = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+                      const isSelected = memberId === member.id
+                      return (
+                        <button
+                          key={member.id} type="button"
+                          onClick={() => { setMemberId(member.id); setAssignmentId(''); setAmount('') }}
+                          className="flex flex-col items-center gap-1 rounded-xl p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Avatar className="size-10 border-2 transition-all" style={{ borderColor: isSelected ? member.accentColor : 'transparent' }}>
+                            {member.avatarUrl && <AvatarImage src={member.avatarUrl} alt={name} />}
+                            <AvatarFallback className="text-xs font-semibold" style={{ backgroundColor: `${member.accentColor}22`, color: member.accentColor }}>{inits}</AvatarFallback>
+                          </Avatar>
+                          <span className={cn('text-[10px] font-medium leading-tight', isSelected ? 'text-foreground' : 'text-muted-foreground')}>{firstName}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Step 2: medication */}
+                {memberId && (
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Which medication?</p>
                     <div className="flex flex-col gap-1.5">
+                      {/* Assigned medications */}
                       {memberAssignments.map((asgn) => {
                         const photo = asgn.medication.photoUrl ? `${API_BASE}${asgn.medication.photoUrl}` : null
                         const isSelected = assignmentId === asgn.id
@@ -546,37 +562,73 @@ function RecordDoseDialog({ open, onClose, members, medications, onLogged }: {
                           </button>
                         )
                       })}
-                    </div>
-                  )}
-                </div>
-              )}
 
-              {/* Step 3: details */}
-              {assignmentId && (
-                <div className="flex flex-col gap-3">
-                  <Field>
-                    <FieldLabel>Amount given</FieldLabel>
-                    <Input value={amount} onChange={(e) => setAmount(e.target.value)} required />
-                  </Field>
-                  <Field>
-                    <FieldLabel>Date & time</FieldLabel>
-                    <Input type="datetime-local" value={givenAt} onChange={(e) => setGivenAt(e.target.value)} required />
-                  </Field>
-                  <Field>
-                    <FieldLabel>Notes</FieldLabel>
-                    <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
-                  </Field>
-                </div>
-              )}
-            </div>
-          </DialogPanel>
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
-            <Button type="submit" loading={busy} disabled={!assignmentId}>Record</Button>
-          </DialogFooter>
-        </Form>
-      </DialogPopup>
-    </Dialog>
+                      {/* Library medications not yet assigned to this member */}
+                      {unassigned.length > 0 && (
+                        <>
+                          {memberAssignments.length > 0 && (
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60 mt-1">Not yet assigned</p>
+                          )}
+                          {unassigned.map((med) => {
+                            const photo = med.photoUrl ? `${API_BASE}${med.photoUrl}` : null
+                            return (
+                              <button
+                                key={med.id} type="button"
+                                onClick={() => setAssignMed(med)}
+                                className="flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 border-dashed border-border hover:border-primary/40 hover:bg-muted/30 transition-colors text-left"
+                              >
+                                {photo ? (
+                                  <img src={photo} alt={med.name} className="size-8 rounded object-cover shrink-0 opacity-60" />
+                                ) : (
+                                  <div className="size-8 rounded bg-muted flex items-center justify-center shrink-0">
+                                    <PillIcon className="size-4 text-muted-foreground/40" />
+                                  </div>
+                                )}
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-medium truncate text-muted-foreground">{med.name}</p>
+                                  {med.manufacturer && <p className="text-xs text-muted-foreground/60">{med.manufacturer}</p>}
+                                </div>
+                                <span className="text-xs font-medium text-primary shrink-0">Assign</span>
+                              </button>
+                            )
+                          })}
+                        </>
+                      )}
+
+                      {memberAssignments.length === 0 && unassigned.length === 0 && (
+                        <p className="text-sm text-muted-foreground py-1">No medications in the library yet. Add one in the Medications tab first.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 3: details */}
+                {assignmentId && (
+                  <div className="flex flex-col gap-3">
+                    <Field>
+                      <FieldLabel>Amount given</FieldLabel>
+                      <Input value={amount} onChange={(e) => setAmount(e.target.value)} required />
+                    </Field>
+                    <Field>
+                      <FieldLabel>Date & time</FieldLabel>
+                      <Input type="datetime-local" value={givenAt} onChange={(e) => setGivenAt(e.target.value)} required />
+                    </Field>
+                    <Field>
+                      <FieldLabel>Notes</FieldLabel>
+                      <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
+                    </Field>
+                  </div>
+                )}
+              </div>
+            </DialogPanel>
+            <DialogFooter>
+              <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
+              <Button type="submit" loading={busy} disabled={!assignmentId}>Record</Button>
+            </DialogFooter>
+          </Form>
+        </DialogPopup>
+      </Dialog>
+    </>
   )
 }
 
@@ -1042,6 +1094,7 @@ export function HealthPage() {
       <RecordDoseDialog
         open={recordDoseOpen}
         onClose={() => setRecordDoseOpen(false)}
+        familyId={familyId}
         members={members}
         medications={medications}
         onLogged={doRefetch}
