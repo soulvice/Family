@@ -155,17 +155,21 @@ CREATE TABLE IF NOT EXISTS folders (
 );
 
 CREATE TABLE IF NOT EXISTS files (
-  id          TEXT PRIMARY KEY,
-  family_id   TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
-  folder_id   TEXT REFERENCES folders(id) ON DELETE SET NULL,
-  uploaded_by TEXT NOT NULL REFERENCES users(id),
-  name        TEXT NOT NULL,
-  s3_key      TEXT NOT NULL UNIQUE,
-  bucket      TEXT NOT NULL,
-  size        INTEGER NOT NULL,
-  mime_type   TEXT NOT NULL,
-  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  id                    TEXT PRIMARY KEY,
+  family_id             TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  folder_id             TEXT REFERENCES folders(id) ON DELETE SET NULL,
+  uploaded_by           TEXT NOT NULL REFERENCES users(id),
+  name                  TEXT NOT NULL,
+  s3_key                TEXT NOT NULL UNIQUE,
+  bucket                TEXT NOT NULL,
+  size                  INTEGER NOT NULL,
+  mime_type             TEXT NOT NULL,
+  expires_at            TEXT,
+  deleted_at            TEXT,
+  password_hash         TEXT,
+  restricted_to_user_id TEXT,
+  created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS file_shares (

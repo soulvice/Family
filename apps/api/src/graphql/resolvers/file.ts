@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { GraphQLError } from 'graphql'
-import { presignedPutUrl, deleteObject, s3Key, getBucket } from '../../s3/index.js'
+import { presignedPutUrl, presignedGetUrl, deleteObject, s3Key, getBucket } from '../../s3/index.js'
 import type { Context } from '../../context.js'
 import type { DbUser, DbFile, DbFolder } from '@family/db'
 
@@ -14,6 +15,16 @@ function requireFamilyMember(ctx: Context, familyId: string) {
     .prepare('SELECT id FROM family_members WHERE family_id = ? AND user_id = ?')
     .get(familyId, user.id)
   if (!member) throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+}
+
+function isPrivilegedMember(ctx: Context, familyId: string): boolean {
+  const user = ctx.user
+  if (!user) return false
+  const member = ctx.db
+    .prepare("SELECT role FROM family_members WHERE family_id = ? AND user_id = ?")
+    .get(familyId, user.id) as { role: string } | null
+  if (!member) return false
+  return ['OWNER', 'PARENT', 'GUARDIAN'].includes(member.role)
 }
 
 function mimeToExt(mime: string): string {
@@ -48,6 +59,10 @@ async function buildAvatarUpload(userId: string, mimeType: string, ctx: Context)
       mime_type: mimeType,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
+      expires_at: null,
+      deleted_at: null,
+      password_hash: null,
+      restricted_to_user_id: null,
       downloadUrl: `/asset/avatar/${userId}`,
     },
     uploadUrl,
@@ -64,11 +79,39 @@ export const fileResolvers = {
       return ctx.db.prepare('SELECT * FROM folders WHERE id = ? AND family_id = ?').get(id, familyId)
     },
 
-    files: async (_: unknown, { familyId, folderId }: { familyId: string; folderId?: string }, ctx: Context) => {
+    files: (_: unknown, { familyId, folderId }: { familyId: string; folderId?: string }, ctx: Context) => {
       requireFamilyMember(ctx, familyId)
+      const user = requireAuth(ctx)
       const rows = ctx.db
-        .prepare('SELECT * FROM files WHERE family_id = ? AND folder_id IS ?')
-        .all(familyId, folderId ?? null) as unknown as DbFile[]
+        .prepare(
+          `SELECT * FROM files
+           WHERE family_id = ? AND (folder_id = ? OR (? IS NULL AND folder_id IS NULL))
+             AND deleted_at IS NULL
+             AND (restricted_to_user_id IS NULL OR restricted_to_user_id = ?)
+           ORDER BY created_at DESC`,
+        )
+        .all(familyId, folderId ?? null, folderId ?? null, user.id) as unknown as DbFile[]
+      return rows.map((f) => ({ ...f, downloadUrl: `/asset/file/${f.id}` }))
+    },
+
+    trashedFiles: (_: unknown, { familyId }: { familyId: string }, ctx: Context) => {
+      requireFamilyMember(ctx, familyId)
+      const user = requireAuth(ctx)
+      const privileged = isPrivilegedMember(ctx, familyId)
+      let rows: DbFile[]
+      if (privileged) {
+        rows = ctx.db
+          .prepare(
+            "SELECT * FROM files WHERE family_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC",
+          )
+          .all(familyId) as unknown as DbFile[]
+      } else {
+        rows = ctx.db
+          .prepare(
+            "SELECT * FROM files WHERE family_id = ? AND deleted_at IS NOT NULL AND uploaded_by = ? ORDER BY deleted_at DESC",
+          )
+          .all(familyId, user.id) as unknown as DbFile[]
+      }
       return rows.map((f) => ({ ...f, downloadUrl: `/asset/file/${f.id}` }))
     },
   },
@@ -82,9 +125,17 @@ export const fileResolvers = {
     children: (r: DbFolder, _: unknown, ctx: Context) =>
       r.id === 'root' ? [] : ctx.db.prepare('SELECT * FROM folders WHERE parent_id = ?').all(r.id),
     files: (r: DbFolder, _: unknown, ctx: Context) => {
+      const user = ctx.user
+      const folderId = r.id === 'root' ? null : r.id
       const rows = ctx.db
-        .prepare('SELECT * FROM files WHERE family_id = ? AND folder_id IS ?')
-        .all(r.family_id, r.id === 'root' ? null : r.id) as unknown as DbFile[]
+        .prepare(
+          `SELECT * FROM files
+           WHERE family_id = ? AND (folder_id = ? OR (? IS NULL AND folder_id IS NULL))
+             AND deleted_at IS NULL
+             AND (restricted_to_user_id IS NULL OR restricted_to_user_id = ?)
+           ORDER BY created_at DESC`,
+        )
+        .all(r.family_id, folderId, folderId, user?.id ?? '') as unknown as DbFile[]
       return rows.map((f) => ({ ...f, downloadUrl: `/asset/file/${f.id}` }))
     },
   },
@@ -100,6 +151,22 @@ export const fileResolvers = {
     createdAt: (r: DbFile) => r.created_at,
     downloadUrl: (r: DbFile & { downloadUrl?: string }) =>
       r.downloadUrl ?? `/asset/file/${r.id}`,
+    expiresAt: (r: DbFile) => r.expires_at ?? null,
+    deletedAt: (r: DbFile) => r.deleted_at ?? null,
+    hasPassword: (r: DbFile) => !!r.password_hash,
+    restrictedToMember: (r: DbFile, _: unknown, ctx: Context) => {
+      if (!r.restricted_to_user_id) return null
+      return (
+        ctx.db
+          .prepare(
+            `SELECT fm.*, u.display_name, u.avatar_url, u.accent_color
+             FROM family_members fm
+             JOIN users u ON u.id = fm.user_id
+             WHERE fm.family_id = ? AND fm.user_id = ?`,
+          )
+          .get(r.family_id, r.restricted_to_user_id) ?? null
+      )
+    },
   },
 
   Mutation: {
@@ -136,7 +203,10 @@ export const fileResolvers = {
       const id = crypto.randomUUID()
       const key = s3Key(familyId, 'files', folderId ?? 'root', id, name)
       ctx.db
-        .prepare('INSERT INTO files (id, family_id, folder_id, uploaded_by, name, s3_key, bucket, size, mime_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .prepare(
+          `INSERT INTO files (id, family_id, folder_id, uploaded_by, name, s3_key, bucket, size, mime_type, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+30 days'))`,
+        )
         .run(id, familyId, folderId ?? null, user.id, name, key, getBucket(), size, mimeType)
 
       const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
@@ -177,6 +247,160 @@ export const fileResolvers = {
       const target = ctx.db.prepare('SELECT id FROM users WHERE id = ?').get(userId)
       if (!target) throw new GraphQLError('User not found', { extensions: { code: 'NOT_FOUND' } })
       return buildAvatarUpload(userId, mimeType, ctx)
+    },
+
+    trashFile: (_: unknown, { id }: { id: string }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found', { extensions: { code: 'NOT_FOUND' } })
+      requireFamilyMember(ctx, file.family_id)
+      const privileged = isPrivilegedMember(ctx, file.family_id)
+      if (!privileged && file.uploaded_by !== user.id) {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      }
+      ctx.db.prepare("UPDATE files SET deleted_at = datetime('now') WHERE id = ?").run(id)
+      const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
+      return { ...updated, downloadUrl: `/asset/file/${id}` }
+    },
+
+    restoreFile: (_: unknown, { id }: { id: string }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found', { extensions: { code: 'NOT_FOUND' } })
+      requireFamilyMember(ctx, file.family_id)
+      const privileged = isPrivilegedMember(ctx, file.family_id)
+      if (!privileged && file.uploaded_by !== user.id) {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      }
+      ctx.db
+        .prepare("UPDATE files SET deleted_at = NULL, expires_at = datetime('now', '+30 days') WHERE id = ?")
+        .run(id)
+      const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
+      return { ...updated, downloadUrl: `/asset/file/${id}` }
+    },
+
+    permanentDeleteFile: async (_: unknown, { id }: { id: string }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found', { extensions: { code: 'NOT_FOUND' } })
+      requireFamilyMember(ctx, file.family_id)
+      const privileged = isPrivilegedMember(ctx, file.family_id)
+      if (!privileged && file.uploaded_by !== user.id) {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      }
+      await deleteObject(file.s3_key)
+      ctx.db.prepare('DELETE FROM files WHERE id = ?').run(id)
+      return true
+    },
+
+    setFilePassword: (_: unknown, { id, password }: { id: string; password?: string | null }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found', { extensions: { code: 'NOT_FOUND' } })
+      requireFamilyMember(ctx, file.family_id)
+      const privileged = isPrivilegedMember(ctx, file.family_id)
+      if (!privileged && file.uploaded_by !== user.id) {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      }
+      const passwordHash = password != null
+        ? createHash('sha256').update(password + file.id).digest('hex')
+        : null
+      ctx.db
+        .prepare("UPDATE files SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(passwordHash, id)
+      const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
+      return { ...updated, downloadUrl: `/asset/file/${id}` }
+    },
+
+    setFileRestriction: (_: unknown, { id, userId }: { id: string; userId?: string | null }, ctx: Context) => {
+      requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found', { extensions: { code: 'NOT_FOUND' } })
+      requireFamilyMember(ctx, file.family_id)
+      const privileged = isPrivilegedMember(ctx, file.family_id)
+      if (!privileged) {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      }
+      if (userId != null) {
+        const targetMember = ctx.db
+          .prepare('SELECT id FROM family_members WHERE family_id = ? AND user_id = ?')
+          .get(file.family_id, userId)
+        if (!targetMember) {
+          throw new GraphQLError('User is not a family member', { extensions: { code: 'NOT_FOUND' } })
+        }
+      }
+      ctx.db
+        .prepare("UPDATE files SET restricted_to_user_id = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(userId ?? null, id)
+      const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
+      return { ...updated, downloadUrl: `/asset/file/${id}` }
+    },
+
+    renameFile: (_: unknown, { id, name }: { id: string; name: string }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found', { extensions: { code: 'NOT_FOUND' } })
+      requireFamilyMember(ctx, file.family_id)
+      const privileged = isPrivilegedMember(ctx, file.family_id)
+      if (!privileged && file.uploaded_by !== user.id) {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      }
+      ctx.db
+        .prepare("UPDATE files SET name = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(name, id)
+      const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
+      return { ...updated, downloadUrl: `/asset/file/${id}` }
+    },
+
+    moveFile: (_: unknown, { id, folderId }: { id: string; folderId?: string | null }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found', { extensions: { code: 'NOT_FOUND' } })
+      requireFamilyMember(ctx, file.family_id)
+      const privileged = isPrivilegedMember(ctx, file.family_id)
+      if (!privileged && file.uploaded_by !== user.id) {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      }
+      if (folderId != null) {
+        const folder = ctx.db
+          .prepare('SELECT id FROM folders WHERE id = ? AND family_id = ?')
+          .get(folderId, file.family_id)
+        if (!folder) {
+          throw new GraphQLError('Folder not found or not in same family', { extensions: { code: 'NOT_FOUND' } })
+        }
+      }
+      ctx.db
+        .prepare("UPDATE files SET folder_id = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(folderId ?? null, id)
+      const updated = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile
+      return { ...updated, downloadUrl: `/asset/file/${id}` }
+    },
+
+    requestFileDownload: async (_: unknown, { id, password }: { id: string; password?: string | null }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const file = ctx.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as unknown as DbFile | null
+      if (!file) throw new GraphQLError('File not found', { extensions: { code: 'NOT_FOUND' } })
+      requireFamilyMember(ctx, file.family_id)
+
+      if (file.deleted_at) {
+        throw new GraphQLError('File is in trash', { extensions: { code: 'FORBIDDEN' } })
+      }
+
+      if (file.password_hash) {
+        const provided = password != null
+          ? createHash('sha256').update(password + file.id).digest('hex')
+          : null
+        if (!provided || provided !== file.password_hash) {
+          throw new GraphQLError('Incorrect password', { extensions: { code: 'FORBIDDEN' } })
+        }
+      }
+
+      const privileged = isPrivilegedMember(ctx, file.family_id)
+      if (file.restricted_to_user_id && file.restricted_to_user_id !== user.id && !privileged) {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      }
+
+      return presignedGetUrl(file.s3_key, 900)
     },
   },
 }

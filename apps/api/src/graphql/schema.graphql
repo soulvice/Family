@@ -227,6 +227,10 @@ type File {
   size: Int!
   mimeType: String!
   downloadUrl: String!
+  expiresAt: DateTime
+  deletedAt: DateTime
+  hasPassword: Boolean!
+  restrictedToMember: FamilyMember
   createdAt: DateTime!
 }
 
@@ -266,6 +270,7 @@ type Query {
   familyReminders(familyId: ID!): [Reminder!]!
   folder(familyId: ID!, id: ID): Folder
   files(familyId: ID!, folderId: ID): [File!]!
+  trashedFiles(familyId: ID!): [File!]!
   prizes(familyId: ID!): [Prize!]!
   s3Config: S3Config!
   immichConfig: ImmichConfig!
@@ -460,6 +465,14 @@ type Mutation {
   requestUpload(familyId: ID!, name: String!, mimeType: String!, size: Int!, folderId: ID): UploadRequest!
   deleteFile(id: ID!): Boolean!
   shareFile(fileId: ID!, sharedWithId: ID, canWrite: Boolean): Boolean!
+  trashFile(id: ID!): File!
+  restoreFile(id: ID!): File!
+  permanentDeleteFile(id: ID!): Boolean!
+  setFilePassword(id: ID!, password: String): File!
+  setFileRestriction(id: ID!, userId: ID): File!
+  renameFile(id: ID!, name: String!): File!
+  moveFile(id: ID!, folderId: ID): File!
+  requestFileDownload(id: ID!, password: String): String!
 
   # Prize
   createPrize(familyId: ID!, title: String!, description: String, pointCost: Int!): Prize!

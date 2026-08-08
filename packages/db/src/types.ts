@@ -156,6 +156,10 @@ export interface DbFile {
   mime_type: string
   created_at: string
   updated_at: string
+  expires_at: string | null
+  deleted_at: string | null
+  password_hash: string | null
+  restricted_to_user_id: string | null
 }
 
 export interface DbFileShare {

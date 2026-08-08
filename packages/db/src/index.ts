@@ -35,6 +35,10 @@ const columnMigrations = [
   'ALTER TABLE chores ADD COLUMN is_core INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE chores ADD COLUMN is_multi INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE users ADD COLUMN birthday TEXT',
+  'ALTER TABLE files ADD COLUMN expires_at TEXT',
+  'ALTER TABLE files ADD COLUMN deleted_at TEXT',
+  'ALTER TABLE files ADD COLUMN password_hash TEXT',
+  'ALTER TABLE files ADD COLUMN restricted_to_user_id TEXT',
 ]
 for (const m of columnMigrations) {
   try { db.exec(m) } catch { /* column already exists */ }

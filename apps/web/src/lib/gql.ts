@@ -1340,3 +1340,131 @@ export const DELETE_HEALTH_METRIC_MUTATION = `
     deleteHealthMetric(id: $id)
   }
 `
+
+// ─── File storage types ────────────────────────────────────────────────────────
+
+export interface GqlFile {
+  id: string
+  name: string
+  size: number
+  mimeType: string
+  downloadUrl: string
+  createdAt: string
+  updatedAt: string
+  expiresAt: string | null
+  deletedAt: string | null
+  hasPassword: boolean
+  uploadedBy: { id: string; displayName: string; avatarUrl: string | null }
+  folder: { id: string; name: string } | null
+  restrictedToMember: { id: string; displayName: string; avatarUrl: string | null } | null
+}
+
+export interface GqlFolderChild {
+  id: string
+  name: string
+  createdAt: string
+}
+
+export interface GqlFolder {
+  id: string
+  name: string
+  parent: { id: string; name: string } | null
+  children: GqlFolderChild[]
+  files: GqlFile[]
+  createdAt: string
+}
+
+const FILE_FIELDS = `
+  id name size mimeType downloadUrl createdAt updatedAt expiresAt deletedAt hasPassword
+  uploadedBy { id displayName avatarUrl }
+  folder { id name }
+  restrictedToMember { id displayName avatarUrl }
+`
+
+export const FOLDER_QUERY = `
+  query Folder($familyId: ID!, $id: ID) {
+    folder(familyId: $familyId, id: $id) {
+      id name createdAt
+      parent { id name }
+      children { id name createdAt }
+      files { ${FILE_FIELDS} }
+    }
+  }
+`
+
+export const TRASHED_FILES_QUERY = `
+  query TrashedFiles($familyId: ID!) {
+    trashedFiles(familyId: $familyId) { ${FILE_FIELDS} }
+  }
+`
+
+export const REQUEST_UPLOAD_MUTATION = `
+  mutation RequestUpload($familyId: ID!, $name: String!, $mimeType: String!, $size: Int!, $folderId: ID) {
+    requestUpload(familyId: $familyId, name: $name, mimeType: $mimeType, size: $size, folderId: $folderId) {
+      file { ${FILE_FIELDS} }
+      uploadUrl
+    }
+  }
+`
+
+export const TRASH_FILE_MUTATION = `
+  mutation TrashFile($id: ID!) {
+    trashFile(id: $id) { ${FILE_FIELDS} }
+  }
+`
+
+export const RESTORE_FILE_MUTATION = `
+  mutation RestoreFile($id: ID!) {
+    restoreFile(id: $id) { ${FILE_FIELDS} }
+  }
+`
+
+export const PERMANENT_DELETE_FILE_MUTATION = `
+  mutation PermanentDeleteFile($id: ID!) {
+    permanentDeleteFile(id: $id)
+  }
+`
+
+export const CREATE_FOLDER_MUTATION = `
+  mutation CreateFolder($familyId: ID!, $name: String!, $parentId: ID) {
+    createFolder(familyId: $familyId, name: $name, parentId: $parentId) {
+      id name createdAt
+    }
+  }
+`
+
+export const DELETE_FOLDER_MUTATION = `
+  mutation DeleteFolder($id: ID!) {
+    deleteFolder(id: $id)
+  }
+`
+
+export const SET_FILE_PASSWORD_MUTATION = `
+  mutation SetFilePassword($id: ID!, $password: String) {
+    setFilePassword(id: $id, password: $password) { ${FILE_FIELDS} }
+  }
+`
+
+export const SET_FILE_RESTRICTION_MUTATION = `
+  mutation SetFileRestriction($id: ID!, $userId: ID) {
+    setFileRestriction(id: $id, userId: $userId) { ${FILE_FIELDS} }
+  }
+`
+
+export const RENAME_FILE_MUTATION = `
+  mutation RenameFile($id: ID!, $name: String!) {
+    renameFile(id: $id, name: $name) { ${FILE_FIELDS} }
+  }
+`
+
+export const MOVE_FILE_MUTATION = `
+  mutation MoveFile($id: ID!, $folderId: ID) {
+    moveFile(id: $id, folderId: $folderId) { ${FILE_FIELDS} }
+  }
+`
+
+export const REQUEST_FILE_DOWNLOAD_MUTATION = `
+  mutation RequestFileDownload($id: ID!, $password: String) {
+    requestFileDownload(id: $id, password: $password)
+  }
+`

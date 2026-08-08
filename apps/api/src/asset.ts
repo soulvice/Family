@@ -56,9 +56,21 @@ export async function registerAssetRoutes(app: FastifyInstance) {
     const file = db.prepare('SELECT * FROM files WHERE id = ?').get(request.params.fileId) as unknown as DbFile | null
     if (!file) return reply.status(404).send({ error: 'Not found' })
 
+    // Trashed files are not accessible
+    if ((file as DbFile & { deleted_at?: string | null }).deleted_at) {
+      return reply.status(404).send({ error: 'Not found' })
+    }
+
     // Verify caller is a member of the file's family
-    const member = db.prepare('SELECT id FROM family_members WHERE family_id = ? AND user_id = ?').get(file.family_id, caller.id)
+    const member = db.prepare('SELECT role FROM family_members WHERE family_id = ? AND user_id = ?').get(file.family_id, caller.id) as { role: string } | null
     if (!member) return reply.status(403).send({ error: 'Forbidden' })
+
+    // Check member-level restriction (password check is at the GraphQL layer only)
+    const restricted = (file as DbFile & { restricted_to_user_id?: string | null }).restricted_to_user_id
+    if (restricted && restricted !== caller.id) {
+      const privileged = ['OWNER', 'PARENT', 'GUARDIAN'].includes(member.role)
+      if (!privileged) return reply.status(403).send({ error: 'Forbidden' })
+    }
 
     reply.header('Content-Disposition', `attachment; filename="${encodeURIComponent(file.name)}"`)
     return sendAsset(reply, file.s3_key)

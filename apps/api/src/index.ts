@@ -10,7 +10,8 @@ import { registerDavRoutes } from './dav/index.js'
 import { registerAssetRoutes } from './asset.js'
 import { registerImmichRoutes } from './immich.js'
 import { db } from '@family/db'
-import { reconfigureS3 } from './s3/index.js'
+import type { DbFile } from '@family/db'
+import { reconfigureS3, deleteObject } from './s3/index.js'
 
 // Apply any S3 config overrides stored in the DB (set via admin settings UI).
 // Falls back to env vars (already loaded into the s3 module defaults) when no DB row exists.
@@ -144,3 +145,27 @@ try {
   app.log.error(err)
   process.exit(1)
 }
+
+// File expiry and trash cleanup — runs every hour
+setInterval(async () => {
+  try {
+    // 1. Move expired active files to trash
+    db.prepare(
+      "UPDATE files SET deleted_at = datetime('now') WHERE expires_at < datetime('now') AND deleted_at IS NULL",
+    ).run()
+
+    // 2. Permanently delete files that have been in trash for >10 days
+    const stale = db.prepare(
+      "SELECT * FROM files WHERE deleted_at < datetime('now', '-10 days')",
+    ).all() as unknown as DbFile[]
+
+    for (const file of stale) {
+      try {
+        await deleteObject(file.s3_key)
+      } catch { /* best effort */ }
+      db.prepare('DELETE FROM files WHERE id = ?').run(file.id)
+    }
+  } catch (err) {
+    console.error('[file-cleanup]', err)
+  }
+}, 60 * 60 * 1000) // every hour

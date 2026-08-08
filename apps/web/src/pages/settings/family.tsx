@@ -704,7 +704,7 @@ function MemberRow({
             {isCurrentUser && <Badge variant="outline" className="shrink-0 text-xs">You</Badge>}
             <Badge className="shrink-0 text-xs">{ROLE_LABELS[member.role]}</Badge>
           </div>
-          <p className="text-xs text-muted-foreground truncate mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             {[
               member.alias ? member.user.displayName : null,
               member.user.email,
