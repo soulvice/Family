@@ -42,7 +42,8 @@ const API_BASE = import.meta.env.VITE_API_URL?.replace('/graphql', '') ?? ''
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function nowIso() {
-  return new Date().toISOString().slice(0, 16)
+  const d = new Date()
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
 function formatGivenAt(iso: string) {
