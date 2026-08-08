@@ -269,10 +269,15 @@ type Query {
   prizes(familyId: ID!): [Prize!]!
   s3Config: S3Config!
   immichConfig: ImmichConfig!
+  immichBaseUrl: String
   immichAlbums: [ImmichAlbum!]!
   immichAlbum(id: ID!): ImmichAlbumDetail
   immichPeople: [ImmichPerson!]!
   memberPhotos(memberId: ID!): [ImmichAsset!]!
+
+  # Health
+  familyMedications(familyId: ID!): [Medication!]!
+  memberHealthMetrics(memberId: ID!, familyId: ID!, type: HealthMetricType, limit: Int): [HealthMetric!]!
 }
 
 # ─── Immich ───────────────────────────────────────────────────────────────────
@@ -305,6 +310,7 @@ type ImmichAsset {
   id: ID!
   originalFileName: String!
   type: String!
+  localDateTime: String
 }
 
 type ImmichAlbumDetail {
@@ -313,6 +319,77 @@ type ImmichAlbumDetail {
   description: String
   albumThumbnailAssetId: String
   assets: [ImmichAsset!]!
+}
+
+# ─── Health ───────────────────────────────────────────────────────────────────
+
+enum MedicationScheduleType {
+  SCHEDULED
+  PRN
+}
+
+enum HealthMetricType {
+  WEIGHT
+  HEIGHT
+  TEMPERATURE
+}
+
+type Medication {
+  id: ID!
+  familyId: ID!
+  name: String!
+  description: String
+  manufacturer: String
+  barcode: String
+  photoUrl: String
+  createdBy: User!
+  assignments: [MedicationAssignment!]!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type MedicationAssignment {
+  id: ID!
+  medication: Medication!
+  member: User!
+  familyId: ID!
+  dosageAmount: String!
+  scheduleType: MedicationScheduleType!
+  scheduleTimes: [String!]
+  scheduleDays: String
+  notes: String
+  active: Boolean!
+  logs(limit: Int): [MedicationLog!]!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type MedicationLog {
+  id: ID!
+  assignmentId: ID!
+  loggedBy: User!
+  amount: String!
+  givenAt: DateTime!
+  notes: String
+  createdAt: DateTime!
+}
+
+type HealthMetric {
+  id: ID!
+  memberId: ID!
+  familyId: ID!
+  type: HealthMetricType!
+  value: Float!
+  unit: String!
+  measuredAt: DateTime!
+  loggedBy: User!
+  notes: String
+  createdAt: DateTime!
+}
+
+type MedicationPhotoUploadRequest {
+  medication: Medication!
+  uploadUrl: String!
 }
 
 # ─── Mutations ────────────────────────────────────────────────────────────────
@@ -375,6 +452,7 @@ type Mutation {
   completeChore(assignmentId: ID!): ChoreAssignment!
   approveChore(assignmentId: ID!): ChoreAssignment!
   rejectChore(assignmentId: ID!): ChoreAssignment!
+  retryChore(assignmentId: ID!): ChoreAssignment!
 
   # Files
   createFolder(familyId: ID!, name: String!, parentId: ID): Folder!
@@ -388,6 +466,21 @@ type Mutation {
   updatePrize(id: ID!, title: String, description: String, pointCost: Int): Prize!
   deletePrize(id: ID!): Boolean!
   claimPrize(id: ID!): Prize!
+
+  # Health — medications
+  createMedication(familyId: ID!, name: String!, description: String, manufacturer: String, barcode: String): Medication!
+  updateMedication(id: ID!, name: String, description: String, manufacturer: String, barcode: String): Medication!
+  deleteMedication(id: ID!): Boolean!
+  requestMedicationPhotoUpload(medicationId: ID!, mimeType: String!): MedicationPhotoUploadRequest!
+  assignMedication(medicationId: ID!, memberId: ID!, familyId: ID!, dosageAmount: String!, scheduleType: MedicationScheduleType!, scheduleTimes: [String!], scheduleDays: String, notes: String): MedicationAssignment!
+  updateMedicationAssignment(id: ID!, dosageAmount: String, scheduleType: MedicationScheduleType, scheduleTimes: [String!], scheduleDays: String, notes: String, active: Boolean): MedicationAssignment!
+  deleteMedicationAssignment(id: ID!): Boolean!
+  logMedicationDose(assignmentId: ID!, amount: String!, givenAt: DateTime!, notes: String): MedicationLog!
+  deleteMedicationLog(id: ID!): Boolean!
+
+  # Health — biometrics
+  logHealthMetric(memberId: ID!, familyId: ID!, type: HealthMetricType!, value: Float!, unit: String!, measuredAt: DateTime!, notes: String): HealthMetric!
+  deleteHealthMetric(id: ID!): Boolean!
 
   # Settings
   updateS3Config(input: S3ConfigInput!): S3Config!

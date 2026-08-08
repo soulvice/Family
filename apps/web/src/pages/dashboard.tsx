@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
+import { useNavigate } from 'react-router'
 import { useQuery } from 'urql'
-import { format, isToday, isTomorrow, parseISO } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import { CalendarDaysIcon, CheckSquareIcon, TrophyIcon, CakeIcon } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from '@/components/ui/card'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -10,10 +11,55 @@ import { Empty, EmptyDescription } from '@/components/ui/empty'
 import { DASHBOARD_QUERY, type GqlCalendar, type GqlLeaderboardEntry, type GqlChore } from '@/lib/gql'
 import { expandDashboardEvents, type DashboardEvent } from '@/lib/calendar-utils'
 import { useAuth } from '@/contexts/auth-context'
+import { useTimezone } from '@/contexts/timezone-context'
+import { formatInTz } from '@/lib/tz'
 
 interface BirthdayMemberRaw {
+  id: string
+  role: string
   alias: string | null
   user: { id: string; displayName: string; avatarUrl: string | null; accentColor: string; birthday: string | null }
+}
+
+const ROLE_ORDER: Record<string, number> = { OWNER: 0, PARENT: 1, GUARDIAN: 1, CHILD: 2 }
+
+function FamilyMembers({ members }: { members: BirthdayMemberRaw[] }) {
+  const navigate = useNavigate()
+  if (!members.length) return null
+  const sorted = [...members].sort(
+    (a, b) => (ROLE_ORDER[a.role] ?? 3) - (ROLE_ORDER[b.role] ?? 3),
+  )
+  return (
+    <div className="grid grid-cols-5 gap-2 sm:flex sm:flex-wrap sm:gap-5">
+      {sorted.map((m) => {
+        const name = m.alias ?? m.user.displayName
+        const firstName = name.split(' ')[0]!
+        const initials = name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+        return (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => navigate(`/members/${m.id}`)}
+            className="flex flex-col items-center gap-1.5 sm:gap-2 rounded-xl p-1.5 sm:p-2 hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Avatar
+              className="size-12 sm:size-16 border-2"
+              style={{ borderColor: m.user.accentColor + '88' }}
+            >
+              {m.user.avatarUrl && <AvatarImage src={m.user.avatarUrl} alt={name} />}
+              <AvatarFallback
+                style={{ backgroundColor: `${m.user.accentColor}22`, color: m.user.accentColor }}
+                className="text-base sm:text-lg font-semibold"
+              >
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            <span className="text-[11px] sm:text-xs font-medium text-center leading-tight">{firstName}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
 function BirthdayBanner({ members }: { members: BirthdayMemberRaw[] }) {
@@ -62,17 +108,21 @@ function BirthdayBanner({ members }: { members: BirthdayMemberRaw[] }) {
   )
 }
 
-function eventDateLabel(start: string): string {
-  const d = parseISO(start)
-  if (isToday(d)) return 'Today'
-  if (isTomorrow(d)) return 'Tomorrow'
-  return format(d, 'EEE, MMM d')
+function eventDateLabel(start: string, tz: string): string {
+  const todayStr = formatInTz(new Date(), 'yyyy-MM-dd', tz)
+  const tomorrowDate = new Date(); tomorrowDate.setDate(tomorrowDate.getDate() + 1)
+  const tomorrowStr = formatInTz(tomorrowDate, 'yyyy-MM-dd', tz)
+  const startStr = formatInTz(start, 'yyyy-MM-dd', tz)
+  if (startStr === todayStr) return 'Today'
+  if (startStr === tomorrowStr) return 'Tomorrow'
+  return format(parseISO(startStr), 'EEE, MMM d')
 }
 
 function UpcomingEvents({ calendars, days }: { calendars: GqlCalendar[]; days: number }) {
+  const tz = useTimezone()
   const events: DashboardEvent[] = useMemo(
-    () => expandDashboardEvents(calendars as Parameters<typeof expandDashboardEvents>[0], days),
-    [calendars, days],
+    () => expandDashboardEvents(calendars as Parameters<typeof expandDashboardEvents>[0], days, tz),
+    [calendars, days, tz],
   )
 
   if (!events.length) {
@@ -90,8 +140,8 @@ function UpcomingEvents({ calendars, days }: { calendars: GqlCalendar[]; days: n
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{e.title}</p>
             <p className="text-xs text-muted-foreground">
-              {eventDateLabel(e.start)}
-              {!e.allDay && ` · ${format(parseISO(e.start), 'h:mm a')}`}
+              {eventDateLabel(e.start, tz)}
+              {!e.allDay && ` · ${formatInTz(e.start, 'h:mm a', tz)}`}
             </p>
           </div>
           <Badge variant="secondary" className="shrink-0 text-xs">{e.calendarLabel}</Badge>
@@ -159,8 +209,19 @@ function PendingChores({ chores }: { chores: GqlChore[] }) {
   )
 }
 
+function StatTile({ label, value, sub }: { label: string; value: number; sub: string }) {
+  return (
+    <div className="rounded-xl bg-card border border-border p-4">
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums">{value}</p>
+      <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>
+    </div>
+  )
+}
+
 export function DashboardPage() {
   const { user } = useAuth()
+  const tz = useTimezone()
   const [{ data, fetching, error }] = useQuery({
     query: DASHBOARD_QUERY,
   })
@@ -177,6 +238,19 @@ export function DashboardPage() {
       return 5
     }
   }, [])
+
+  const pendingChoresCount = useMemo(() => {
+    if (!firstFamily) return 0
+    const pending = firstFamily.chores.flatMap((c: GqlChore) =>
+      c.assignments.filter((a) => a.status === 'PENDING').map(() => c),
+    )
+    return [...new Map(pending.map((c: GqlChore) => [c.id, c])).values()].length
+  }, [firstFamily])
+
+  const upcomingEventCount = useMemo(() => {
+    if (!firstFamily) return 0
+    return expandDashboardEvents(firstFamily.calendars as Parameters<typeof expandDashboardEvents>[0], upcomingDays, tz).length
+  }, [firstFamily, upcomingDays, tz])
 
   const now = useMemo(() => new Date(), [])
   const greeting =
@@ -217,7 +291,15 @@ export function DashboardPage() {
         </Card>
       ) : firstFamily ? (
         <>
+        <FamilyMembers members={(firstFamily as { members?: BirthdayMemberRaw[] }).members ?? []} />
         <BirthdayBanner members={(firstFamily as { members?: BirthdayMemberRaw[] }).members ?? []} />
+
+        {/* At-a-glance stats — visible on mobile where the cards aren't all visible at once */}
+        <div className="grid grid-cols-2 gap-3 md:hidden">
+          <StatTile label="Chores" value={pendingChoresCount} sub="pending" />
+          <StatTile label="Events" value={upcomingEventCount} sub={`next ${upcomingDays} days`} />
+        </div>
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Card>
             <CardHeader>

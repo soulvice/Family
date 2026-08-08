@@ -13,6 +13,7 @@ import {
   type GqlImmichAsset,
 } from '@/lib/gql'
 import { useAuth } from '@/contexts/auth-context'
+import { PhotoLightbox } from '@/components/photo-lightbox'
 import { getAccessToken } from '@/lib/auth'
 
 const API_BASE = import.meta.env.VITE_API_URL?.replace('/graphql', '') ?? ''
@@ -40,21 +41,6 @@ interface LinkedMember {
   immichPersonId: string
 }
 
-// ─── Lightbox ─────────────────────────────────────────────────────────────────
-
-function Lightbox({ asset, onClose }: { asset: GqlImmichAsset; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4" onClick={onClose}>
-      <img
-        src={thumbnailUrl(asset.id, 'preview')}
-        alt={asset.originalFileName}
-        className="max-h-full max-w-full rounded object-contain"
-        onClick={(e) => e.stopPropagation()}
-      />
-    </div>
-  )
-}
-
 // ─── Photo grid ───────────────────────────────────────────────────────────────
 
 function PhotoGrid({ assets }: { assets: GqlImmichAsset[] }) {
@@ -79,7 +65,7 @@ function PhotoGrid({ assets }: { assets: GqlImmichAsset[] }) {
           </button>
         ))}
       </div>
-      {lightboxAsset && <Lightbox asset={lightboxAsset} onClose={() => setLightboxAsset(null)} />}
+      {lightboxAsset && <PhotoLightbox asset={lightboxAsset} onClose={() => setLightboxAsset(null)} />}
     </>
   )
 }

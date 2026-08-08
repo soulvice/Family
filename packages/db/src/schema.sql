@@ -176,6 +176,60 @@ CREATE TABLE IF NOT EXISTS file_shares (
   created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- ─── Health ──────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS medications (
+  id            TEXT PRIMARY KEY,
+  family_id     TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  name          TEXT NOT NULL,
+  description   TEXT,
+  manufacturer  TEXT,
+  barcode       TEXT,
+  photo_s3_key  TEXT,
+  photo_bucket  TEXT,
+  created_by    TEXT NOT NULL REFERENCES users(id),
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS medication_assignments (
+  id              TEXT PRIMARY KEY,
+  medication_id   TEXT NOT NULL REFERENCES medications(id) ON DELETE CASCADE,
+  member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  family_id       TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  dosage_amount   TEXT NOT NULL,
+  schedule_type   TEXT NOT NULL DEFAULT 'PRN' CHECK (schedule_type IN ('SCHEDULED','PRN')),
+  schedule_times  TEXT,
+  schedule_days   TEXT,
+  notes           TEXT,
+  active          INTEGER NOT NULL DEFAULT 1,
+  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS medication_logs (
+  id             TEXT PRIMARY KEY,
+  assignment_id  TEXT NOT NULL REFERENCES medication_assignments(id) ON DELETE CASCADE,
+  logged_by      TEXT NOT NULL REFERENCES users(id),
+  amount         TEXT NOT NULL,
+  given_at       TEXT NOT NULL,
+  notes          TEXT,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS health_metrics (
+  id           TEXT PRIMARY KEY,
+  member_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  family_id    TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  type         TEXT NOT NULL CHECK (type IN ('WEIGHT','HEIGHT','TEMPERATURE')),
+  value        REAL NOT NULL,
+  unit         TEXT NOT NULL,
+  measured_at  TEXT NOT NULL,
+  logged_by    TEXT NOT NULL REFERENCES users(id),
+  notes        TEXT,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- ─── App settings ─────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -183,3 +237,41 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value      TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ─── Indexes ─────────────────────────────────────────────────────────────────
+
+-- Auth
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
+
+-- Family membership — used on almost every authenticated request
+CREATE INDEX IF NOT EXISTS idx_family_members_family ON family_members(family_id);
+CREATE INDEX IF NOT EXISTS idx_family_members_user   ON family_members(user_id);
+
+-- Calendars
+CREATE INDEX IF NOT EXISTS idx_calendars_family      ON calendars(family_id);
+-- Date-range queries for calendar views: WHERE calendar_id = ? AND start >= ? AND start < ?
+CREATE INDEX IF NOT EXISTS idx_events_calendar_start ON calendar_events(calendar_id, start);
+
+-- Reminders — list active reminders for a user ordered by due date
+CREATE INDEX IF NOT EXISTS idx_reminders_owner_done  ON reminders(owner_id, done, due_at);
+
+-- Chores
+CREATE INDEX IF NOT EXISTS idx_chores_family         ON chores(family_id);
+-- Filter by assignee + status (e.g. pending chores for a member)
+CREATE INDEX IF NOT EXISTS idx_assignments_assignee  ON chore_assignments(assignee_id, status);
+CREATE INDEX IF NOT EXISTS idx_assignments_chore     ON chore_assignments(chore_id);
+
+-- Prizes
+CREATE INDEX IF NOT EXISTS idx_prizes_family         ON prizes(family_id);
+
+-- Files
+CREATE INDEX IF NOT EXISTS idx_folders_family_parent ON folders(family_id, parent_id);
+CREATE INDEX IF NOT EXISTS idx_files_family_folder   ON files(family_id, folder_id);
+CREATE INDEX IF NOT EXISTS idx_file_shares_file      ON file_shares(file_id);
+
+-- Health
+CREATE INDEX IF NOT EXISTS idx_medications_family          ON medications(family_id);
+CREATE INDEX IF NOT EXISTS idx_med_assignments_member      ON medication_assignments(member_id, active);
+CREATE INDEX IF NOT EXISTS idx_med_assignments_medication  ON medication_assignments(medication_id);
+CREATE INDEX IF NOT EXISTS idx_med_logs_assignment         ON medication_logs(assignment_id, given_at);
+CREATE INDEX IF NOT EXISTS idx_health_metrics_member_type  ON health_metrics(member_id, type, measured_at);

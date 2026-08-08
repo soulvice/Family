@@ -9,6 +9,7 @@ import {
   TrophyIcon,
   UsersIcon,
   FileIcon,
+  ActivityIcon,
 } from 'lucide-react'
 import {
   Sidebar,
@@ -32,6 +33,7 @@ const navItems = [
   { label: 'Chores', href: '/chores', icon: CheckSquareIcon },
   { label: 'Reminders', href: '/reminders', icon: ListTodoIcon },
   { label: 'Photos', href: '/photos', icon: ImagesIcon },
+  { label: 'Health', href: '/health', icon: ActivityIcon },
   { label: 'Leaderboard', href: '/leaderboard', icon: TrophyIcon },
   { label: 'Files', href: '/files', icon: FileIcon },
   { label: 'Family', href: '/family', icon: UsersIcon },
@@ -50,7 +52,7 @@ export function AppSidebar() {
     .slice(0, 2) ?? '?'
 
   return (
-    <Sidebar>
+    <Sidebar collapsible="icon">
       <SidebarHeader className="px-4 py-5">
         <div className="flex items-center gap-2">
           <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground text-sm font-bold">

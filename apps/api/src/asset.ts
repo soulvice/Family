@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { db } from '@family/db'
-import type { DbUser, DbFile } from '@family/db'
+import type { DbUser, DbFile, DbMedication } from '@family/db'
 import { streamObject } from './s3/index.js'
 import { verifyAccessToken } from './auth/jwt.js'
 import { parseCookieHeader, REFRESH_COOKIE } from './context.js'
@@ -62,5 +62,21 @@ export async function registerAssetRoutes(app: FastifyInstance) {
 
     reply.header('Content-Disposition', `attachment; filename="${encodeURIComponent(file.name)}"`)
     return sendAsset(reply, file.s3_key)
+  })
+
+  // Medication photo — requires auth; caller must be a privileged family member
+  app.get('/asset/medication/:medicationId', async (request: FastifyRequest<{ Params: { medicationId: string } }>, reply: FastifyReply) => {
+    const caller = authUser(request)
+    if (!caller) return reply.status(401).send({ error: 'Unauthorized' })
+
+    const med = db.prepare('SELECT * FROM medications WHERE id = ?').get(request.params.medicationId) as unknown as DbMedication | null
+    if (!med?.photo_s3_key) return reply.status(404).send({ error: 'Not found' })
+
+    const member = db.prepare(
+      "SELECT role FROM family_members WHERE family_id = ? AND user_id = ? AND role IN ('OWNER','PARENT','GUARDIAN')",
+    ).get(med.family_id, caller.id)
+    if (!member) return reply.status(403).send({ error: 'Forbidden' })
+
+    return sendAsset(reply, med.photo_s3_key)
   })
 }

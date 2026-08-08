@@ -12,8 +12,9 @@ db.exec('PRAGMA journal_mode = WAL')
 db.exec('PRAGMA foreign_keys = ON')
 db.exec('PRAGMA busy_timeout = 5000')
 db.exec('PRAGMA synchronous = NORMAL')
-db.exec('PRAGMA cache_size = -32000')
-db.exec('PRAGMA mmap_size = 134217728')
+db.exec('PRAGMA cache_size = -64000')
+db.exec('PRAGMA temp_store = MEMORY')
+db.exec('PRAGMA mmap_size = 2147483648')
 
 const schema = readFileSync(resolve(__dir, 'schema.sql'), 'utf-8')
 const schemaNoComments = schema.replace(/^\s*--.*$/gm, '')
@@ -81,5 +82,16 @@ for (const { family_id, user_id } of membersWithoutCalendar) {
     ).run(crypto.randomUUID(), family_id, user_id, 'Personal', '#10B981', crypto.randomUUID())
   } catch { /* ignore */ }
 }
+
+// auto_vacuum = INCREMENTAL reclaims space from deleted rows (refresh tokens, done reminders, etc.)
+// without a full blocking VACUUM. The PRAGMA is stored in the db header; changing it requires
+// one VACUUM to reorganise the file — only runs once on upgrade.
+const avMode = (db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum: number }).auto_vacuum
+if (avMode !== 2) {
+  db.exec('PRAGMA auto_vacuum = INCREMENTAL')
+  db.exec('VACUUM')
+}
+
+db.exec('PRAGMA optimize')
 
 export * from './types.js'

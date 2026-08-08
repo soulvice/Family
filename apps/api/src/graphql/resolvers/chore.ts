@@ -236,6 +236,25 @@ export const choreResolvers = {
       return result.changes
     },
 
+    retryChore: (_: unknown, { assignmentId }: { assignmentId: string }, ctx: Context) => {
+      const user = requireAuth(ctx)
+      const assignment = ctx.db
+        .prepare('SELECT * FROM chore_assignments WHERE id = ?')
+        .get(assignmentId) as unknown as DbChoreAssignment | null
+      if (!assignment) throw new GraphQLError('Assignment not found')
+      if (assignment.assignee_id !== user.id) throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+      if (assignment.status !== 'REJECTED') throw new GraphQLError('Only rejected assignments can be retried')
+
+      ctx.db
+        .prepare("UPDATE chore_assignments SET status = 'PENDING', completed_at = NULL, updated_at = datetime('now') WHERE id = ?")
+        .run(assignmentId)
+
+      const chore = ctx.db.prepare('SELECT * FROM chores WHERE id = ?').get(assignment.chore_id) as unknown as DbChore
+      const updated = ctx.db.prepare('SELECT * FROM chore_assignments WHERE id = ?').get(assignmentId) as unknown as DbChoreAssignment
+      pubsub.publish('CHORE_UPDATED', chore.family_id, { action: 'PENDING', assignment: updated })
+      return updated
+    },
+
     rejectChore: (_: unknown, { assignmentId }: { assignmentId: string }, ctx: Context) => {
       const assignment = ctx.db
         .prepare('SELECT * FROM chore_assignments WHERE id = ?')

@@ -55,6 +55,8 @@ import { CalendarsSettingsPage } from '@/pages/settings/calendars'
 import { S3SettingsPage } from '@/pages/settings/s3'
 import { ImmichSettingsPage } from '@/pages/settings/immich'
 import { PhotosPage } from '@/pages/photos'
+import { MemberProfilePage } from '@/pages/member-profile'
+import { HealthPage } from '@/pages/health'
 
 function AuthGate() {
   const { user, loading } = useAuth()
@@ -170,6 +172,8 @@ export const router = createBrowserRouter([
           { path: '/chores', element: <ChoresPage /> },
           { path: '/reminders', element: <RemindersPage /> },
           { path: '/photos', element: <PhotosPage /> },
+          { path: '/health', element: <HealthPage /> },
+          { path: '/members/:memberId', element: <MemberProfilePage /> },
           {
             path: '/settings',
             element: <SettingsLayout />,

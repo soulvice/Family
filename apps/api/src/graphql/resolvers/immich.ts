@@ -35,7 +35,7 @@ export function initSdk(): string {
 }
 
 async function fetchAllAssets(query: Parameters<typeof searchAssets>[0]['metadataSearchDto']) {
-  const items: Array<{ id: string; originalFileName: string; type: string }> = []
+  const items: Array<{ id: string; originalFileName: string; type: string; localDateTime: string | null }> = []
   let page = 1
   while (true) {
     const result = await searchAssets({ metadataSearchDto: { ...query, page, size: 250 } })
@@ -43,6 +43,7 @@ async function fetchAllAssets(query: Parameters<typeof searchAssets>[0]['metadat
       id: a.id,
       originalFileName: a.originalFileName,
       type: a.type,
+      localDateTime: a.localDateTime ?? null,
     })))
     if (!result.assets.nextPage) break
     page++
@@ -56,6 +57,11 @@ export const immichResolvers = {
       requireOwner(ctx)
       const { url, apiKey } = getImmichConfig()
       return { url, apiKeySet: !!apiKey }
+    },
+
+    immichBaseUrl: (_: unknown, __: unknown, ctx: Context) => {
+      requireAuth(ctx)
+      return getImmichConfig().url
     },
 
     immichAlbums: async (_: unknown, __: unknown, ctx: Context) => {

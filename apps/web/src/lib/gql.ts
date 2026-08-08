@@ -323,6 +323,8 @@ export const DASHBOARD_QUERY = `
         }
       }
       members {
+        id
+        role
         alias
         user { id displayName avatarUrl accentColor birthday }
       }
@@ -659,7 +661,7 @@ export const IMMICH_ALBUM_QUERY = `
   query ImmichAlbum($id: ID!) {
     immichAlbum(id: $id) {
       id albumName description albumThumbnailAssetId
-      assets { id originalFileName type }
+      assets { id originalFileName type localDateTime }
     }
   }
 `
@@ -681,7 +683,14 @@ export interface GqlImmichAsset {
   id: string
   originalFileName: string
   type: string
+  localDateTime: string | null
 }
+
+export const IMMICH_BASE_URL_QUERY = `
+  query ImmichBaseUrl {
+    immichBaseUrl
+  }
+`
 
 export interface GqlImmichAlbumDetail extends Omit<GqlImmichAlbum, 'assetCount'> {
   assets: GqlImmichAsset[]
@@ -1076,6 +1085,15 @@ export const REJECT_CHORE_MUTATION = `
   }
 `
 
+export const RETRY_CHORE_MUTATION = `
+  mutation RetryChore($assignmentId: ID!) {
+    retryChore(assignmentId: $assignmentId) {
+      id
+      status
+    }
+  }
+`
+
 export const IMMICH_PEOPLE_QUERY = `
   query ImmichPeople {
     immichPeople { id name isHidden }
@@ -1093,7 +1111,36 @@ export const LINK_MEMBER_TO_IMMICH_MUTATION = `
 
 export const MEMBER_PHOTOS_QUERY = `
   query MemberPhotos($memberId: ID!) {
-    memberPhotos(memberId: $memberId) { id originalFileName type }
+    memberPhotos(memberId: $memberId) { id originalFileName type localDateTime }
+  }
+`
+
+export const MEMBER_PROFILE_QUERY = `
+  query MemberProfile($familyId: ID!) {
+    family(id: $familyId) {
+      id
+      members {
+        id
+        alias
+        role
+        points
+        immichPersonId
+        user { id displayName avatarUrl accentColor birthday }
+      }
+      leaderboard {
+        rank
+        member { alias user { id } }
+      }
+      calendars {
+        id
+        name
+        color
+        owner { id displayName accentColor }
+        events {
+          id title start end allDay recurrence exceptions color
+        }
+      }
+    }
   }
 `
 
@@ -1102,3 +1149,194 @@ export interface GqlImmichPerson {
   name: string
   isHidden: boolean
 }
+
+// ─── Health types ─────────────────────────────────────────────────────────────
+
+export interface GqlMedicationLog {
+  id: string
+  assignmentId: string
+  loggedBy: { id: string; displayName: string }
+  amount: string
+  givenAt: string
+  notes: string | null
+  createdAt: string
+}
+
+export interface GqlMedicationAssignment {
+  id: string
+  medication: { id: string; name: string; photoUrl: string | null; description: string | null }
+  member: { id: string; displayName: string; avatarUrl: string | null; accentColor: string }
+  familyId: string
+  dosageAmount: string
+  scheduleType: 'SCHEDULED' | 'PRN'
+  scheduleTimes: string[] | null
+  scheduleDays: string | null
+  notes: string | null
+  active: boolean
+  logs: GqlMedicationLog[]
+}
+
+export interface GqlMedication {
+  id: string
+  familyId: string
+  name: string
+  description: string | null
+  manufacturer: string | null
+  barcode: string | null
+  photoUrl: string | null
+  createdBy: { id: string; displayName: string }
+  assignments: GqlMedicationAssignment[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GqlHealthMetric {
+  id: string
+  memberId: string
+  familyId: string
+  type: 'WEIGHT' | 'HEIGHT' | 'TEMPERATURE'
+  value: number
+  unit: string
+  measuredAt: string
+  loggedBy: { id: string; displayName: string }
+  notes: string | null
+  createdAt: string
+}
+
+// ─── Health queries ───────────────────────────────────────────────────────────
+
+const MEDICATION_ASSIGNMENT_FRAGMENT = `
+  id
+  medication { id name photoUrl description }
+  member { id displayName avatarUrl accentColor }
+  familyId
+  dosageAmount
+  scheduleType
+  scheduleTimes
+  scheduleDays
+  notes
+  active
+  logs(limit: 10) {
+    id assignmentId loggedBy { id displayName } amount givenAt notes createdAt
+  }
+`
+
+export const HEALTH_FAMILY_QUERY = `
+  query HealthFamily($familyId: ID!) {
+    family(id: $familyId) {
+      id
+      members {
+        id alias role
+        user { id displayName avatarUrl accentColor }
+      }
+    }
+  }
+`
+
+export const FAMILY_MEDICATIONS_QUERY = `
+  query FamilyMedications($familyId: ID!) {
+    familyMedications(familyId: $familyId) {
+      id familyId name description manufacturer barcode photoUrl
+      createdBy { id displayName }
+      assignments {
+        ${MEDICATION_ASSIGNMENT_FRAGMENT}
+      }
+      createdAt updatedAt
+    }
+  }
+`
+
+export const MEMBER_HEALTH_METRICS_QUERY = `
+  query MemberHealthMetrics($memberId: ID!, $familyId: ID!, $type: HealthMetricType, $limit: Int) {
+    memberHealthMetrics(memberId: $memberId, familyId: $familyId, type: $type, limit: $limit) {
+      id memberId familyId type value unit measuredAt
+      loggedBy { id displayName }
+      notes createdAt
+    }
+  }
+`
+
+// ─── Health mutations ─────────────────────────────────────────────────────────
+
+export const CREATE_MEDICATION_MUTATION = `
+  mutation CreateMedication($familyId: ID!, $name: String!, $description: String, $manufacturer: String, $barcode: String) {
+    createMedication(familyId: $familyId, name: $name, description: $description, manufacturer: $manufacturer, barcode: $barcode) {
+      id familyId name description manufacturer barcode photoUrl createdAt updatedAt
+      createdBy { id displayName }
+      assignments { ${MEDICATION_ASSIGNMENT_FRAGMENT} }
+    }
+  }
+`
+
+export const UPDATE_MEDICATION_MUTATION = `
+  mutation UpdateMedication($id: ID!, $name: String, $description: String, $manufacturer: String, $barcode: String) {
+    updateMedication(id: $id, name: $name, description: $description, manufacturer: $manufacturer, barcode: $barcode) {
+      id name description manufacturer barcode updatedAt
+    }
+  }
+`
+
+export const DELETE_MEDICATION_MUTATION = `
+  mutation DeleteMedication($id: ID!) {
+    deleteMedication(id: $id)
+  }
+`
+
+export const REQUEST_MEDICATION_PHOTO_UPLOAD_MUTATION = `
+  mutation RequestMedicationPhotoUpload($medicationId: ID!, $mimeType: String!) {
+    requestMedicationPhotoUpload(medicationId: $medicationId, mimeType: $mimeType) {
+      medication { id photoUrl }
+      uploadUrl
+    }
+  }
+`
+
+export const ASSIGN_MEDICATION_MUTATION = `
+  mutation AssignMedication($medicationId: ID!, $memberId: ID!, $familyId: ID!, $dosageAmount: String!, $scheduleType: MedicationScheduleType!, $scheduleTimes: [String!], $scheduleDays: String, $notes: String) {
+    assignMedication(medicationId: $medicationId, memberId: $memberId, familyId: $familyId, dosageAmount: $dosageAmount, scheduleType: $scheduleType, scheduleTimes: $scheduleTimes, scheduleDays: $scheduleDays, notes: $notes) {
+      ${MEDICATION_ASSIGNMENT_FRAGMENT}
+    }
+  }
+`
+
+export const UPDATE_MEDICATION_ASSIGNMENT_MUTATION = `
+  mutation UpdateMedicationAssignment($id: ID!, $dosageAmount: String, $scheduleType: MedicationScheduleType, $scheduleTimes: [String!], $scheduleDays: String, $notes: String, $active: Boolean) {
+    updateMedicationAssignment(id: $id, dosageAmount: $dosageAmount, scheduleType: $scheduleType, scheduleTimes: $scheduleTimes, scheduleDays: $scheduleDays, notes: $notes, active: $active) {
+      ${MEDICATION_ASSIGNMENT_FRAGMENT}
+    }
+  }
+`
+
+export const DELETE_MEDICATION_ASSIGNMENT_MUTATION = `
+  mutation DeleteMedicationAssignment($id: ID!) {
+    deleteMedicationAssignment(id: $id)
+  }
+`
+
+export const LOG_MEDICATION_DOSE_MUTATION = `
+  mutation LogMedicationDose($assignmentId: ID!, $amount: String!, $givenAt: DateTime!, $notes: String) {
+    logMedicationDose(assignmentId: $assignmentId, amount: $amount, givenAt: $givenAt, notes: $notes) {
+      id assignmentId loggedBy { id displayName } amount givenAt notes createdAt
+    }
+  }
+`
+
+export const DELETE_MEDICATION_LOG_MUTATION = `
+  mutation DeleteMedicationLog($id: ID!) {
+    deleteMedicationLog(id: $id)
+  }
+`
+
+export const LOG_HEALTH_METRIC_MUTATION = `
+  mutation LogHealthMetric($memberId: ID!, $familyId: ID!, $type: HealthMetricType!, $value: Float!, $unit: String!, $measuredAt: DateTime!, $notes: String) {
+    logHealthMetric(memberId: $memberId, familyId: $familyId, type: $type, value: $value, unit: $unit, measuredAt: $measuredAt, notes: $notes) {
+      id memberId familyId type value unit measuredAt loggedBy { id displayName } notes createdAt
+    }
+  }
+`
+
+export const DELETE_HEALTH_METRIC_MUTATION = `
+  mutation DeleteHealthMetric($id: ID!) {
+    deleteHealthMetric(id: $id)
+  }
+`

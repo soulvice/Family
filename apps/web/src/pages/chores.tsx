@@ -24,7 +24,7 @@ import { Switch } from '@/components/ui/switch'
 import {
   FAMILY_CHORES_QUERY, CREATE_CHORE_MUTATION, UPDATE_CHORE_MUTATION, DELETE_CHORE_MUTATION,
   ASSIGN_CHORE_MUTATION, REASSIGN_CHORE_MUTATION, UNASSIGN_CHORE_MUTATION,
-  COMPLETE_CHORE_MUTATION, APPROVE_CHORE_MUTATION, REJECT_CHORE_MUTATION,
+  COMPLETE_CHORE_MUTATION, APPROVE_CHORE_MUTATION, REJECT_CHORE_MUTATION, RETRY_CHORE_MUTATION,
   CLEAR_COMPLETED_ASSIGNMENTS_MUTATION, REVOKE_CHORE_APPROVAL_MUTATION,
   type GqlChoreDetail, type GqlChoreAssignmentDetail, type GqlFamilyForChores,
 } from '@/lib/gql'
@@ -178,6 +178,7 @@ const CardContent = memo(function CardContent({
   isOwn,
   isPrivileged,
   onComplete,
+  onRetry,
   onApprove,
   onReject,
   onRevoke,
@@ -187,6 +188,7 @@ const CardContent = memo(function CardContent({
   isOwn: boolean
   isPrivileged: boolean
   onComplete?: (id: string) => Promise<void>
+  onRetry?: (id: string) => Promise<void>
   onApprove?: (id: string) => Promise<void>
   onReject?: (id: string) => Promise<void>
   onRevoke?: (id: string) => Promise<void>
@@ -206,9 +208,15 @@ const CardContent = memo(function CardContent({
     : '#6366f1'
 
   async function doComplete() {
-    if (!assignment || !onComplete) return
+    if (!assignment) return
     setBusy('done')
-    try { await onComplete(assignment.id) } finally { setBusy(null) }
+    try {
+      if (isRejected) {
+        if (onRetry) await onRetry(assignment.id)
+      } else {
+        if (onComplete) await onComplete(assignment.id)
+      }
+    } finally { setBusy(null) }
   }
   async function doApprove() {
     if (!assignment || !onApprove) return
@@ -289,7 +297,7 @@ const CardContent = memo(function CardContent({
           </div>
         )}
 
-        {isOwn && (isPending || isRejected) && onComplete && (
+        {isOwn && ((isPending && onComplete) || (isRejected && onRetry)) && (
           <Button
             type="button"
             size="sm"
@@ -378,6 +386,7 @@ function DraggableAssignmentCard({
   isPrivileged,
   canDrag,
   onComplete,
+  onRetry,
   onApprove,
   onReject,
   onRevoke,
@@ -388,6 +397,7 @@ function DraggableAssignmentCard({
   isPrivileged: boolean
   canDrag: boolean
   onComplete: (id: string) => Promise<void>
+  onRetry: (id: string) => Promise<void>
   onApprove: (id: string) => Promise<void>
   onReject: (id: string) => Promise<void>
   onRevoke: (id: string) => Promise<void>
@@ -415,6 +425,7 @@ function DraggableAssignmentCard({
         isOwn={assignment.assignee.id === currentUserId}
         isPrivileged={isPrivileged}
         onComplete={onComplete}
+        onRetry={onRetry}
         onApprove={onApprove}
         onReject={onReject}
         onRevoke={onRevoke}
@@ -545,6 +556,7 @@ const MemberColumn = memo(function MemberColumn({
   currentUserId,
   isPrivileged,
   onComplete,
+  onRetry,
   onApprove,
   onReject,
   onRevoke,
@@ -554,6 +566,7 @@ const MemberColumn = memo(function MemberColumn({
   currentUserId: string
   isPrivileged: boolean
   onComplete: (id: string) => Promise<void>
+  onRetry: (id: string) => Promise<void>
   onApprove: (id: string) => Promise<void>
   onReject: (id: string) => Promise<void>
   onRevoke: (id: string) => Promise<void>
@@ -624,6 +637,7 @@ const MemberColumn = memo(function MemberColumn({
             isPrivileged={isPrivileged}
             canDrag={isPrivileged}
             onComplete={onComplete}
+            onRetry={onRetry}
             onApprove={onApprove}
             onReject={onReject}
             onRevoke={onRevoke}
@@ -644,6 +658,7 @@ const MemberColumn = memo(function MemberColumn({
                 isPrivileged={isPrivileged}
                 canDrag={false}
                 onComplete={onComplete}
+                onRetry={onRetry}
                 onApprove={onApprove}
                 onReject={onReject}
                 onRevoke={onRevoke}
@@ -677,6 +692,7 @@ function KanbanBoard({
   const [, reassignChore] = useMutation(REASSIGN_CHORE_MUTATION)
   const [, unassignChore] = useMutation(UNASSIGN_CHORE_MUTATION)
   const [, completeChore] = useMutation(COMPLETE_CHORE_MUTATION)
+  const [, retryChore] = useMutation(RETRY_CHORE_MUTATION)
   const [, approveChore] = useMutation(APPROVE_CHORE_MUTATION)
   const [, rejectChore] = useMutation(REJECT_CHORE_MUTATION)
   const [, revokeApproval] = useMutation(REVOKE_CHORE_APPROVAL_MUTATION)
@@ -709,6 +725,16 @@ function KanbanBoard({
     toastManager.add({ title: 'Great job! Waiting for approval ⭐' })
     refetch({ requestPolicy: 'network-only' })
   }, [completeChore, refetch])
+
+  const handleRetry = useCallback(async (assignmentId: string) => {
+    const res = await retryChore({ assignmentId })
+    if (res.error) {
+      toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Something went wrong' })
+      return
+    }
+    toastManager.add({ title: "Give it another shot! Mark it done when you're ready." })
+    refetch({ requestPolicy: 'network-only' })
+  }, [retryChore, refetch])
 
   const handleApprove = useCallback(async (assignmentId: string) => {
     const res = await approveChore({ assignmentId })
@@ -813,6 +839,7 @@ function KanbanBoard({
             currentUserId={currentUserId}
             isPrivileged={isPrivileged}
             onComplete={handleComplete}
+            onRetry={handleRetry}
             onApprove={handleApprove}
             onReject={handleReject}
             onRevoke={handleRevoke}

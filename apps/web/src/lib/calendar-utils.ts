@@ -1,4 +1,6 @@
-import { format, parseISO, addDays } from 'date-fns'
+import { format, addDays } from 'date-fns'
+import { TZDate } from '@date-fns/tz'
+import { formatInTz } from '@/lib/tz'
 
 export interface ParsedRecurrence {
   type: 'daily' | 'weekly' | 'monthly' | 'yearly'
@@ -80,11 +82,13 @@ interface RawCalendar {
 /**
  * Expand all calendars' events (including recurring series) into a flat list
  * of occurrences within [from, from+days]. Suitable for the dashboard.
+ * Pass `tz` (IANA timezone string) to evaluate "today" in the user's timezone.
  */
-export function expandDashboardEvents(calendars: RawCalendar[], days = 14): DashboardEvent[] {
+export function expandDashboardEvents(calendars: RawCalendar[], days = 14, tz?: string): DashboardEvent[] {
   const now = new Date()
-  const fromDate = format(now, 'yyyy-MM-dd')
-  const toDate = format(addDays(now, days), 'yyyy-MM-dd')
+  const fmt = (d: Date) => tz ? formatInTz(d, 'yyyy-MM-dd', tz) : format(d, 'yyyy-MM-dd')
+  const fromDate = fmt(now)
+  const toDate = fmt(addDays(now, days))
 
   const results: DashboardEvent[] = []
 
@@ -92,8 +96,8 @@ export function expandDashboardEvents(calendars: RawCalendar[], days = 14): Dash
     const label = cal.owner?.displayName ?? cal.name
 
     for (const ev of cal.events) {
-      const evStartDate = ev.start.slice(0, 10)
-      const timeStr = ev.start.slice(10) // 'T09:00:00.000Z' or similar
+      // Use local-timezone date so events are bucketed into the correct calendar day
+      const evStartDate = tz ? formatInTz(ev.start, 'yyyy-MM-dd', tz) : ev.start.slice(0, 10)
       const durationMs = new Date(ev.end).getTime() - new Date(ev.start).getTime()
       const exceptions = new Set<string>(ev.exceptions ? JSON.parse(ev.exceptions) as string[] : [])
       const rec = parseRecurrence(ev.recurrence)
@@ -114,14 +118,27 @@ export function expandDashboardEvents(calendars: RawCalendar[], days = 14): Dash
         continue
       }
 
-      // Walk the recurrence series from its base date looking for occurrences in range
+      // Local time-of-day for this event so recurrence instances land on the right local day
+      const localTimeStr = tz
+        ? formatInTz(ev.start, 'HH:mm:ss.SSS', tz)
+        : ev.start.slice(11, 23) // "HH:mm:ss.SSS" from UTC
+
+      // Walk the recurrence series using local dates
       let cur = evStartDate
       let safety = 0
       while (cur <= toDate && safety < 730) {
         safety++
         if (rec.endDate && cur > rec.endDate) break
         if (cur >= fromDate && !exceptions.has(cur)) {
-          const instanceStart = cur + timeStr
+          let instanceStart: string
+          if (tz) {
+            // Convert "localTimeStr on local date cur" → UTC
+            const naiveUtc = new Date(`${cur}T${localTimeStr}Z`)
+            const offsetMin = new TZDate(naiveUtc, tz).getTimezoneOffset()
+            instanceStart = new Date(naiveUtc.getTime() + offsetMin * 60_000).toISOString()
+          } else {
+            instanceStart = `${cur}T${localTimeStr}Z`
+          }
           const instanceEnd = new Date(new Date(instanceStart).getTime() + durationMs).toISOString()
           results.push({
             id: `${ev.id}::${cur}`,

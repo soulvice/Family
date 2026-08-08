@@ -13,7 +13,7 @@ import {
 } from 'date-fns'
 import {
   ChevronLeftIcon, ChevronRightIcon, PlusIcon, Trash2Icon,
-  RepeatIcon,
+  RepeatIcon, MapPinIcon, AlignLeftIcon, XIcon, PencilIcon, CalendarDaysIcon,
 } from 'lucide-react'
 import {
   Dialog,
@@ -30,6 +30,7 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toastManager } from '@/components/ui/toast'
+import { Popover, PopoverPopup } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   ALL_FAMILY_CALENDARS_QUERY,
@@ -795,6 +796,85 @@ function EventDialog({
   )
 }
 
+// ─── Event preview popover ────────────────────────────────────────────────────
+
+function EventPreview({
+  event,
+  tz,
+  calendarLabel,
+  onEdit,
+  onClose,
+}: {
+  event: ExpandedEvent
+  tz: string
+  calendarLabel: string
+  onEdit: () => void
+  onClose: () => void
+}) {
+  const color = event.color ?? event.calendarColor
+  const rec = parseRecurrence(event.recurrence)
+  const startDate = toTzDate(event.start, tz)
+  const endDate = toTzDate(event.end, tz)
+
+  const dateStr = event.allDay
+    ? format(startDate, 'EEEE, MMMM d')
+    : `${format(startDate, 'EEEE, MMMM d')} · ${format(startDate, 'h:mm a')}–${format(endDate, 'h:mm a')}`
+
+  return (
+    <div className="flex flex-col gap-3 min-w-[220px] max-w-[300px]">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+          <div className="mt-1 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+          <p className="font-semibold text-sm leading-snug break-words">{event.title}</p>
+        </div>
+        <button type="button" onClick={onClose} className="shrink-0 text-muted-foreground hover:text-foreground transition-colors -mr-1">
+          <XIcon className="size-4" />
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2">
+          <CalendarDaysIcon className="size-3.5 shrink-0" />
+          <span>{dateStr}</span>
+        </div>
+        {rec && (
+          <div className="flex items-center gap-2">
+            <RepeatIcon className="size-3.5 shrink-0" />
+            <span className="capitalize">{rec.type}</span>
+          </div>
+        )}
+        {event.location && (
+          <div className="flex items-center gap-2">
+            <MapPinIcon className="size-3.5 shrink-0" />
+            <span className="truncate">{event.location}</span>
+          </div>
+        )}
+        {event.description && (
+          <div className="flex items-start gap-2">
+            <AlignLeftIcon className="size-3.5 shrink-0 mt-px" />
+            <span className="line-clamp-4 break-words">{event.description}</span>
+          </div>
+        )}
+        {calendarLabel && (
+          <div className="flex items-center gap-2">
+            <div className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+            <span>{calendarLabel}</span>
+          </div>
+        )}
+      </div>
+
+      {!event.isBirthday && (
+        <div className="flex justify-end pt-1 border-t">
+          <Button type="button" size="sm" variant="outline" onClick={onEdit}>
+            <PencilIcon className="size-3.5" />
+            Edit
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ─── Month grid ───────────────────────────────────────────────────────────────
 
 interface MBar {
@@ -819,7 +899,7 @@ function MonthGrid({
   expanded: ExpandedEvent[]
   tz: string
   onDayClick: (date: Date) => void
-  onEventClick: (ev: ExpandedEvent) => void
+  onEventClick: (ev: ExpandedEvent, anchor: HTMLElement) => void
 }) {
   const start = startOfWeek(startOfMonth(month))
   const end = endOfWeek(endOfMonth(month))
@@ -907,7 +987,7 @@ function MonthGrid({
                     key={bi}
                     type="button"
                     title={bar.label}
-                    onClick={(e) => { e.stopPropagation(); onEventClick(bar.ev) }}
+                    onClick={(e) => { e.stopPropagation(); onEventClick(bar.ev, e.currentTarget as HTMLElement) }}
                     className="absolute flex items-center truncate text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                     style={{
                       top: DATE_ZONE_H + bar.row * BAR_H + 2,
@@ -972,7 +1052,7 @@ function MonthGrid({
                         <button
                           key={ev.id}
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); onEventClick(ev) }}
+                          onClick={(e) => { e.stopPropagation(); onEventClick(ev, e.currentTarget as HTMLElement) }}
                           className="truncate rounded px-1 py-px text-left text-[11px] font-medium text-white hover:opacity-80"
                           style={{ backgroundColor: ev.color ?? ev.calendarColor }}
                           title={ev.title}
@@ -1016,7 +1096,7 @@ function TimeGrid({
   expanded: ExpandedEvent[]
   tz: string
   onDayClick: (date: Date) => void
-  onEventClick: (ev: ExpandedEvent) => void
+  onEventClick: (ev: ExpandedEvent, anchor: HTMLElement) => void
   onTimedCreate: (date: Date, startMins: number, endMins: number) => void
 }) {
   const numDays = days.length
@@ -1146,7 +1226,7 @@ function TimeGrid({
                         <button
                           key={ev.id}
                           type="button"
-                          onClick={() => onEventClick(ev)}
+                          onClick={(e) => onEventClick(ev, e.currentTarget as HTMLElement)}
                           className="mb-0.5 w-full truncate rounded px-1 py-px text-left text-[11px] font-medium text-white hover:opacity-80"
                           style={{ backgroundColor: ev.color ?? ev.calendarColor }}
                         >
@@ -1166,7 +1246,7 @@ function TimeGrid({
                     key={bi}
                     type="button"
                     title={bar.label}
-                    onClick={() => onEventClick(bar.ev)}
+                    onClick={(e) => onEventClick(bar.ev, e.currentTarget as HTMLElement)}
                     className="absolute flex items-center truncate text-[11px] font-semibold hover:opacity-80"
                     style={{
                       top: bar.row * BAR_H + 2,
@@ -1262,7 +1342,7 @@ function TimeGrid({
                       <button
                         key={ev.id}
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); onEventClick(ev) }}
+                        onClick={(e) => { e.stopPropagation(); onEventClick(ev, e.currentTarget as HTMLElement) }}
                         className="absolute flex flex-col overflow-hidden rounded px-1 py-0.5 text-left text-[11px] text-white hover:opacity-80 transition-opacity"
                         style={{
                           top,
@@ -1448,6 +1528,10 @@ export function CalendarPage() {
   const [defaultEndMins, setDefaultEndMins] = useState<number | undefined>()
   const [editTarget, setEditTarget] = useState<ExpandedEvent | undefined>()
 
+  const [previewEvent, setPreviewEvent] = useState<ExpandedEvent | null>(null)
+  const [previewAnchor, setPreviewAnchor] = useState<HTMLElement | null>(null)
+  const [previewCalLabel, setPreviewCalLabel] = useState('')
+
   function openCreate(date: Date, startMins?: number, endMins?: number) {
     setEditTarget(undefined)
     setSelectedDate(date)
@@ -1456,12 +1540,30 @@ export function CalendarPage() {
     setDialogOpen(true)
   }
 
-  function openEdit(ev: ExpandedEvent) {
-    if (ev.isBirthday) return
-    setEditTarget(ev)
+  function openPreview(ev: ExpandedEvent, anchor: HTMLElement) {
+    const cal = calendarsMap.get(ev.calendarId)
+    const label = ev.isBirthday
+      ? 'Birthdays'
+      : cal
+        ? ((cal.owner?.id ? calOwnerAliasMap.get(cal.owner.id) ?? cal.owner.displayName : null) ?? cal.name)
+        : ''
+    setPreviewCalLabel(label)
+    setPreviewEvent(ev)
+    setPreviewAnchor(anchor)
+  }
+
+  function closePreview() {
+    setPreviewEvent(null)
+    setPreviewAnchor(null)
+  }
+
+  function openEditFromPreview() {
+    if (!previewEvent || previewEvent.isBirthday) return
+    setEditTarget(previewEvent)
     setSelectedDate(undefined)
     setDefaultStartMins(undefined)
     setDefaultEndMins(undefined)
+    closePreview()
     setDialogOpen(true)
   }
 
@@ -1658,7 +1760,7 @@ export function CalendarPage() {
             setCursor(date)
             setView('day')
           }}
-          onEventClick={openEdit}
+          onEventClick={openPreview}
         />
       ) : (
         <TimeGrid
@@ -1669,10 +1771,25 @@ export function CalendarPage() {
             if (view === 'week') { setCursor(date); setView('day') }
             else openCreate(date)
           }}
-          onEventClick={openEdit}
+          onEventClick={openPreview}
           onTimedCreate={(date, startMins, endMins) => openCreate(date, startMins, endMins)}
         />
       )}
+
+      {/* Event preview popover */}
+      <Popover open={!!previewEvent} onOpenChange={(open) => { if (!open) closePreview() }}>
+        <PopoverPopup anchor={previewAnchor} side="bottom" align="start" sideOffset={8}>
+          {previewEvent && (
+            <EventPreview
+              event={previewEvent}
+              tz={tz}
+              calendarLabel={previewCalLabel}
+              onEdit={openEditFromPreview}
+              onClose={closePreview}
+            />
+          )}
+        </PopoverPopup>
+      </Popover>
     </div>
   )
 }

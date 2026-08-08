@@ -165,3 +165,55 @@ export interface DbFileShare {
   can_write: number // 0 | 1
   created_at: string
 }
+
+export interface DbMedication {
+  id: string
+  family_id: string
+  name: string
+  description: string | null
+  manufacturer: string | null
+  barcode: string | null
+  photo_s3_key: string | null
+  photo_bucket: string | null
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface DbMedicationAssignment {
+  id: string
+  medication_id: string
+  member_id: string
+  family_id: string
+  dosage_amount: string
+  schedule_type: 'SCHEDULED' | 'PRN'
+  schedule_times: string | null // JSON array of "HH:MM"
+  schedule_days: string | null  // "daily", "weekdays", "weekends", or JSON array
+  notes: string | null
+  active: number // 0 | 1
+  created_at: string
+  updated_at: string
+}
+
+export interface DbMedicationLog {
+  id: string
+  assignment_id: string
+  logged_by: string
+  amount: string
+  given_at: string
+  notes: string | null
+  created_at: string
+}
+
+export interface DbHealthMetric {
+  id: string
+  member_id: string
+  family_id: string
+  type: 'WEIGHT' | 'HEIGHT' | 'TEMPERATURE'
+  value: number
+  unit: string
+  measured_at: string
+  logged_by: string
+  notes: string | null
+  created_at: string
+}
