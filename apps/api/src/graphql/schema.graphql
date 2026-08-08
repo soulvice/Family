@@ -230,7 +230,7 @@ type File {
   expiresAt: DateTime
   deletedAt: DateTime
   hasPassword: Boolean!
-  restrictedToMember: FamilyMember
+  restrictedToMember: User
   createdAt: DateTime!
 }
 

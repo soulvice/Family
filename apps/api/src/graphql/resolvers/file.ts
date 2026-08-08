@@ -156,16 +156,7 @@ export const fileResolvers = {
     hasPassword: (r: DbFile) => !!r.password_hash,
     restrictedToMember: (r: DbFile, _: unknown, ctx: Context) => {
       if (!r.restricted_to_user_id) return null
-      return (
-        ctx.db
-          .prepare(
-            `SELECT fm.*, u.display_name, u.avatar_url, u.accent_color
-             FROM family_members fm
-             JOIN users u ON u.id = fm.user_id
-             WHERE fm.family_id = ? AND fm.user_id = ?`,
-          )
-          .get(r.family_id, r.restricted_to_user_id) ?? null
-      )
+      return ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(r.restricted_to_user_id) ?? null
     },
   },
 

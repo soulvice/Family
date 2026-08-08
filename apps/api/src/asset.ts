@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { db } from '@family/db'
 import type { DbUser, DbFile, DbMedication } from '@family/db'
-import { streamObject, uploadStream, getBucket } from './s3/index.js'
+import { streamObject, uploadStream } from './s3/index.js'
 import { verifyAccessToken } from './auth/jwt.js'
 import { parseCookieHeader, REFRESH_COOKIE } from './context.js'
 import type { Readable } from 'node:stream'
@@ -45,7 +45,8 @@ export async function registerAssetRoutes(app: FastifyInstance) {
   // File upload — proxied through API to avoid S3 CORS issues.
   // Scoped plugin so the catch-all content-type parser only applies here.
   app.register(async (sub) => {
-    // Pass body through as a raw stream without buffering
+    // Remove inherited parsers (json, text/plain) so ALL content types hit our handler as raw streams.
+    sub.removeAllContentTypeParsers()
     sub.addContentTypeParser('*', (_req, payload, done) => done(null, payload))
 
     sub.put<{ Params: { fileId: string } }>('/upload/:fileId', { bodyLimit: 2 * 1024 * 1024 * 1024 }, async (request, reply) => {

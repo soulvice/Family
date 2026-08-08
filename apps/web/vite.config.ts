@@ -22,6 +22,8 @@ export default defineConfig({
       '/dav': 'http://localhost:6767',
       '/asset': 'http://localhost:6767',
       '/immich': 'http://localhost:6767',
+      '/upload': 'http://localhost:6767',
+      '/logs': 'http://localhost:6767',
     },
   },
 })

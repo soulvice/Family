@@ -1355,7 +1355,7 @@ export interface GqlFile {
   hasPassword: boolean
   uploadedBy: { id: string; displayName: string; avatarUrl: string | null }
   folder: { id: string; name: string } | null
-  restrictedToMember: { id: string; displayName: string; avatarUrl: string | null } | null
+  restrictedToMember: { id: string; displayName: string; avatarUrl: string | null; accentColor: string | null } | null
 }
 
 export interface GqlFolderChild {
@@ -1377,7 +1377,7 @@ const FILE_FIELDS = `
   id name size mimeType downloadUrl createdAt expiresAt deletedAt hasPassword
   uploadedBy { id displayName avatarUrl }
   folder { id name }
-  restrictedToMember { id displayName avatarUrl }
+  restrictedToMember { id displayName avatarUrl accentColor }
 `
 
 export const FOLDER_QUERY = `
