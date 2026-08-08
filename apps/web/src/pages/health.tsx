@@ -43,7 +43,8 @@ const API_BASE = import.meta.env.VITE_API_URL?.replace('/graphql', '') ?? ''
 
 function nowIso() {
   const d = new Date()
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 // datetime-local inputs give "YYYY-MM-DDTHH:mm" with no timezone suffix.

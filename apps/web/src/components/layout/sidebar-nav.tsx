@@ -53,12 +53,12 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="px-4 py-5">
-        <div className="flex items-center gap-2">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground text-sm font-bold">
+      <SidebarHeader className="px-4 py-5 group-data-[collapsible=icon]:p-2">
+        <div className="flex items-center gap-2 group-data-[collapsible=icon]:justify-center">
+          <div className="flex shrink-0 size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground text-sm font-bold">
             F
           </div>
-          <span className="text-base font-semibold">Family</span>
+          <span className="text-base font-semibold group-data-[collapsible=icon]:hidden">Family</span>
         </div>
       </SidebarHeader>
 
@@ -100,7 +100,7 @@ export function AppSidebar() {
           </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton
-              className="h-auto py-2"
+              className="h-auto py-2 group-data-[collapsible=icon]:justify-center"
               onClick={logout}
               aria-label="Sign out"
             >
@@ -108,7 +108,7 @@ export function AppSidebar() {
                 {user?.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.displayName} />}
                 <AvatarFallback className="text-xs">{initials}</AvatarFallback>
               </Avatar>
-              <div className="flex flex-col text-left leading-tight">
+              <div className="flex flex-col text-left leading-tight group-data-[collapsible=icon]:hidden">
                 <span className="truncate text-sm font-medium">{effectiveName}</span>
                 {user?.email && (
                   <span className="truncate text-xs text-muted-foreground">{user.email}</span>
