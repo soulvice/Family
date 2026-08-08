@@ -37,53 +37,57 @@ export function AppShell() {
   const pageTitle = getPageTitle(location.pathname)
   const displayName = user?.memberships?.[0]?.alias ?? user?.displayName ?? ''
   const initials = displayName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2) || '?'
-
-  // Tablet (800–1024 px) starts with the sidebar collapsed to icons; desktop starts expanded.
   const defaultOpen = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
 
   useEffect(() => {
-    // CSS custom properties containing env() are lazy — the env() call is
-    // re-evaluated at the element that uses var(), not at :root where we defined
-    // the variable. On iOS standalone, env() inside position:fixed returns 0.
-    // Fix: measure via a position:absolute element (in-flow, not fixed) and
-    // write the resolved pixel value back so fixed elements get a literal number.
-    function measureViewport() {
-      // visualViewport.height = actual visible height with no phantom URL-bar
-      // reservation that iOS applies to innerHeight/dvh in standalone mode.
-      const h = window.visualViewport?.height ?? window.innerHeight
-      document.documentElement.style.setProperty('--app-height', `${h}px`)
-
-      // Measure safe areas via a position:absolute element so env() resolves
-      // correctly (position:fixed env() returns 0 in iOS standalone mode).
-      const el = document.createElement('div')
-      el.style.cssText = [
-        'position:absolute', 'top:0', 'left:0', 'width:0', 'height:0',
-        'visibility:hidden', 'pointer-events:none',
-        'padding-top:env(safe-area-inset-top,0px)',
-        'padding-bottom:env(safe-area-inset-bottom,0px)',
-      ].join(';')
-      document.documentElement.appendChild(el)
-      const cs = getComputedStyle(el)
-      document.documentElement.style.setProperty('--safe-area-top', cs.paddingTop)
-      document.documentElement.style.setProperty('--safe-area-bottom', cs.paddingBottom)
-      el.remove()
+    // Measure safe-area-inset-top via a position:absolute probe and write the
+    // resolved pixel value to --safe-area-top. Using a CSS var that contains
+    // env() would re-evaluate env() lazily at the element that uses var(); on
+    // some iOS versions this gives wrong values for elements near the viewport
+    // edge. Storing the literal pixel value avoids that.
+    function measureSafeAreaTop() {
+      const probe = document.createElement('div')
+      probe.style.cssText =
+        'position:absolute;top:0;left:0;width:0;height:0;' +
+        'visibility:hidden;pointer-events:none;' +
+        'padding-top:env(safe-area-inset-top,0px)'
+      document.documentElement.appendChild(probe)
+      document.documentElement.style.setProperty(
+        '--safe-area-top',
+        getComputedStyle(probe).paddingTop,
+      )
+      probe.remove()
     }
 
-    measureViewport()
-    window.visualViewport?.addEventListener('resize', measureViewport)
-    return () => window.visualViewport?.removeEventListener('resize', measureViewport)
+    measureSafeAreaTop()
+    window.visualViewport?.addEventListener('resize', measureSafeAreaTop)
+    return () => window.visualViewport?.removeEventListener('resize', measureSafeAreaTop)
   }, [])
 
   return (
     <ToastProvider>
       <AnchoredToastProvider>
-        <SidebarProvider style={{ height: 'var(--app-height, 100svh)' }} defaultOpen={defaultOpen}>
+        {/*
+         * SidebarProvider is constrained to exactly the viewport height so that
+         * the flex children (header + scrollable main) fill it precisely.
+         * overflow:hidden keeps the inner scroll from leaking.
+         */}
+        <SidebarProvider
+          style={{ height: '100dvh', overflow: 'hidden' }}
+          defaultOpen={defaultOpen}
+        >
           <AppSidebar />
           <SidebarInset className="flex flex-col min-w-0 overflow-hidden">
 
+            {/*
+             * Header extends behind the status bar on iOS via padding-top.
+             * --safe-area-top is written as a literal pixel value by the
+             * useEffect above so it works correctly on position:sticky/fixed
+             * elements in all iOS modes.
+             */}
             <header
               className="flex shrink-0 items-end border-b bg-sidebar px-4 md:bg-transparent"
-              style={{ paddingTop: 'var(--safe-area-top)' }}
+              style={{ paddingTop: 'var(--safe-area-top, env(safe-area-inset-top))' }}
             >
               <div className="flex h-12 w-full items-center gap-2">
                 <SidebarTrigger className="hidden md:flex" />
@@ -108,18 +112,29 @@ export function AppShell() {
               </div>
             </header>
 
+            {/*
+             * Scrollable content area. On mobile the bottom padding reserves
+             * space for the fixed nav bar (4rem) plus the home-indicator safe
+             * area — env() is evaluated directly here (in-flow element) so it
+             * always resolves correctly. On md+ the nav is hidden so we fall
+             * back to standard 1.5rem padding.
+             */}
             <main
-              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-6 sm:px-6 sm:pt-6"
+              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 sm:pt-6 app-main-scroll"
               style={{ overscrollBehavior: 'contain' }}
             >
               <Outlet />
             </main>
 
-            <MobileNav />
-
           </SidebarInset>
         </SidebarProvider>
 
+        {/*
+         * MobileNav lives outside SidebarProvider because it is position:fixed
+         * and does not participate in the flex layout. Placing it outside avoids
+         * any z-index stacking context issues from SidebarInset's overflow:hidden.
+         */}
+        <MobileNav />
       </AnchoredToastProvider>
     </ToastProvider>
   )

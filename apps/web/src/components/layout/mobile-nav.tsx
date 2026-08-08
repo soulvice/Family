@@ -56,9 +56,21 @@ export function MobileNav() {
 
   return (
     <>
+      {/*
+       * Fixed bottom nav bar. position:fixed + bottom:0 anchors to the CSS
+       * viewport bottom. padding-bottom with a DIRECT env() call (not via a
+       * CSS custom property) extends the nav's background into the home-
+       * indicator safe area so there is no gap. The 4rem (h-16) inner div
+       * holds the icon row; the padding-bottom is purely visual extension.
+       *
+       * env() is used directly here — NOT through a CSS var — because
+       * CSS custom properties re-evaluate env() lazily at the use site, which
+       * can return 0 for fixed elements on some iOS WebKit versions.
+       */}
       <nav
-        className="w-full shrink-0 md:hidden bg-sidebar border-t border-border"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        className="fixed inset-x-0 bottom-0 z-50 md:hidden bg-sidebar border-t border-border"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        aria-label="Main navigation"
       >
         <div className="flex h-16 items-center">
           {PRIMARY.map(({ label, href, icon: Icon }) => {
@@ -129,19 +141,15 @@ export function MobileNav() {
       </nav>
 
       {/*
-       * Drawer uses @base-ui/react/drawer — swipe-to-close and enter/exit
-       * animations are handled by the primitive. It renders in a portal so it
-       * never sits as a DOM sibling to the nav bar (which previously caused the
-       * nav to be covered by the backdrop at the same z-index).
+       * Drawer uses @base-ui/react/drawer — renders in a portal so it is never
+       * clipped by any overflow:hidden ancestor of the nav bar.
        */}
       <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} position="bottom">
         <DrawerPopup showBar showCloseButton={false}>
-          {/* Section title */}
           <div className="px-5 pb-3 pt-1">
             <span className="text-sm font-semibold text-foreground">More</span>
           </div>
 
-          {/* 3-column icon grid */}
           <div className="grid grid-cols-3 gap-2 px-4">
             {MORE.map(({ label, href, icon: Icon }) => {
               const active = isActive(href, location.pathname)
@@ -164,7 +172,6 @@ export function MobileNav() {
             })}
           </div>
 
-          {/* Profile / logout row */}
           <div className="mt-3 mx-4 border-t border-border" />
           <button
             type="button"

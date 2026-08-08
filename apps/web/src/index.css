@@ -254,3 +254,19 @@ html {
     font-family: var(--font-mono);
     }
 }
+
+/*
+ * Padding for the main scroll area on mobile: reserves space below content
+ * for the fixed bottom nav (4rem / 64px) plus the home-indicator safe area.
+ * env() is used directly — not through a CSS custom property — to ensure
+ * correct resolution on all iOS WebKit versions.
+ * On md+ the bottom nav is hidden so we use standard block padding.
+ */
+.app-main-scroll {
+  padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 768px) {
+  .app-main-scroll {
+    padding-bottom: 1.5rem;
+  }
+}
