@@ -57,7 +57,7 @@ export function MobileNav() {
   return (
     <>
       <nav
-        className="shrink-0 md:hidden bg-sidebar border-t border-border"
+        className="w-full shrink-0 md:hidden bg-sidebar border-t border-border"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <div className="flex h-16 items-center">

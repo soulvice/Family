@@ -47,7 +47,14 @@ export function AppShell() {
     // the variable. On iOS standalone, env() inside position:fixed returns 0.
     // Fix: measure via a position:absolute element (in-flow, not fixed) and
     // write the resolved pixel value back so fixed elements get a literal number.
-    function measureSafeAreas() {
+    function measureViewport() {
+      // visualViewport.height = actual visible height with no phantom URL-bar
+      // reservation that iOS applies to innerHeight/dvh in standalone mode.
+      const h = window.visualViewport?.height ?? window.innerHeight
+      document.documentElement.style.setProperty('--app-height', `${h}px`)
+
+      // Measure safe areas via a position:absolute element so env() resolves
+      // correctly (position:fixed env() returns 0 in iOS standalone mode).
       const el = document.createElement('div')
       el.style.cssText = [
         'position:absolute', 'top:0', 'left:0', 'width:0', 'height:0',
@@ -62,17 +69,17 @@ export function AppShell() {
       el.remove()
     }
 
-    measureSafeAreas()
-    window.visualViewport?.addEventListener('resize', measureSafeAreas)
-    return () => window.visualViewport?.removeEventListener('resize', measureSafeAreas)
+    measureViewport()
+    window.visualViewport?.addEventListener('resize', measureViewport)
+    return () => window.visualViewport?.removeEventListener('resize', measureViewport)
   }, [])
 
   return (
     <ToastProvider>
       <AnchoredToastProvider>
-        <SidebarProvider style={{ height: '100dvh' }} defaultOpen={defaultOpen}>
+        <SidebarProvider style={{ height: 'var(--app-height, 100svh)' }} defaultOpen={defaultOpen}>
           <AppSidebar />
-          <SidebarInset className="min-w-0 overflow-hidden">
+          <SidebarInset className="flex flex-col min-w-0 overflow-hidden">
 
             <header
               className="flex shrink-0 items-end border-b bg-sidebar px-4 md:bg-transparent"
@@ -101,11 +108,6 @@ export function AppShell() {
               </div>
             </header>
 
-            {/*
-             * On mobile the MobileNav is position:fixed so we pad the bottom by
-             * nav height (64px / h-16) + safe-area-inset-bottom so content is
-             * never hidden behind it. On desktop the nav is hidden and pb-6 applies.
-             */}
             <main
               className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-6 sm:px-6 sm:pt-6"
               style={{ overscrollBehavior: 'contain' }}
@@ -113,9 +115,6 @@ export function AppShell() {
               <Outlet />
             </main>
 
-            {/* In-flow nav — env(safe-area-inset-bottom) works correctly on
-                in-flow elements; position:fixed bottom:0 cannot reach the
-                physical screen edge in iOS standalone mode */}
             <MobileNav />
 
           </SidebarInset>
