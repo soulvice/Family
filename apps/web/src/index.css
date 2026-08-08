@@ -242,28 +242,13 @@ html {
     }
   html {
     @apply font-sans font-mono;
-    /* Lock the document to exactly the viewport — prevents body-level scrolling
-     * in iOS Safari webapp (PWA) mode where portal nodes (Drawers, Dialogs) that
-     * use position:absolute on iOS can extend body's scroll height beyond 100dvh,
-     * making the in-flow MobileNav ride up with the page scroll. */
-    height: 100dvh;
-    overflow: hidden;
     overscroll-behavior: none;
     }
   body {
-    /* Use sidebar color (same as MobileNav bg-sidebar) so any gap in the home
-     * indicator zone on iOS standalone PWA blends with the nav bar — bg-background
-     * (white) would show as an ugly white strip below the tinted nav. */
     @apply bg-sidebar text-foreground;
-    height: 100dvh;
-    overflow: hidden;
     overscroll-behavior: none;
     }
   code, kbd, samp, pre {
     font-family: var(--font-mono);
-    }
-  #root {
-    height: 100dvh;
-    overflow: hidden;
     }
 }

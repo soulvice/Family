@@ -43,31 +43,21 @@ export function AppShell() {
   return (
     <ToastProvider>
       <AnchoredToastProvider>
-        {/*
-         * position:fixed + inset:0 anchors the layout to the exact viewport edges
-         * regardless of iOS unit quirks (dvh vs svh), rubber-banding, or the
-         * component's own min-h-svh class — nothing can make it taller than the
-         * visible screen. Safe-area insets still work inside.
-         */}
-        <SidebarProvider style={{ position: 'fixed', inset: 0 }} defaultOpen={defaultOpen}>
+        <SidebarProvider style={{ height: '100dvh' }} defaultOpen={defaultOpen}>
           <AppSidebar />
-          <SidebarInset className="min-w-0 overflow-hidden">
+          <SidebarInset className="min-w-0 overflow-x-hidden">
 
             <header
               className="flex shrink-0 items-end border-b bg-sidebar px-4 md:bg-transparent"
               style={{ paddingTop: 'env(safe-area-inset-top)' }}
             >
               <div className="flex h-12 w-full items-center gap-2">
-                {/* Desktop: toggle the sidebar */}
                 <SidebarTrigger className="hidden md:flex" />
-
-                {/* Mobile: current page name */}
                 <span className="font-semibold text-sm md:hidden">{pageTitle}</span>
 
                 <div className="ml-auto flex items-center gap-1">
                   <ThemeToggle />
 
-                  {/* Mobile: avatar shortcut to Settings */}
                   <Link
                     to="/settings"
                     className="md:hidden ml-1 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -85,29 +75,26 @@ export function AppShell() {
             </header>
 
             {/*
-             * min-h-0 lets flex shrink this below content height so it doesn't grow
-             * the document. overflow-y-auto makes it the scroll container, not the page.
-             * No bottom padding needed — MobileNav is a real flex sibling below.
+             * On mobile the MobileNav is position:fixed so we pad the bottom by
+             * nav height (64px / h-16) + safe-area-inset-bottom so content is
+             * never hidden behind it. On desktop the nav is hidden and pb-6 applies.
              */}
             <main
-              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 sm:pt-6 pb-4 md:pb-6"
-              style={{ overscrollBehavior: 'contain' }}
+              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 sm:pt-6 md:pb-6"
+              style={{
+                overscrollBehavior: 'contain',
+                paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 64px + 1rem)',
+              }}
             >
               <Outlet />
             </main>
 
-            {/*
-             * MobileNav is a flex child of SidebarInset, not position:fixed.
-             * iOS Safari's visual-viewport shifts (browser chrome, keyboard, scroll
-             * lock, dvh recalculation) only move position:fixed elements. An in-flow
-             * flex child anchored to a 100dvh parent cannot move.
-             * The Drawer inside renders into a portal so it is unaffected by this
-             * component's position in the tree.
-             */}
-            <MobileNav />
-
           </SidebarInset>
         </SidebarProvider>
+
+        {/* Fixed outside SidebarProvider so it's never clipped by it */}
+        <MobileNav />
+
       </AnchoredToastProvider>
     </ToastProvider>
   )
