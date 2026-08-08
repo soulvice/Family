@@ -167,3 +167,130 @@
 {"level":30,"time":1786224463233,"pid":523813,"hostname":"nixbook","reqId":"req-d","res":{"statusCode":200},"responseTime":116.60002400001395,"msg":"request completed"}
 {"level":30,"time":1786224483112,"pid":523813,"hostname":"nixbook","reqId":"req-e","req":{"method":"GET","url":"/immich/wallpaper?t=1786224483091","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":60438},"msg":"incoming request"}
 {"level":30,"time":1786224483291,"pid":523813,"hostname":"nixbook","reqId":"req-e","res":{"statusCode":200},"responseTime":178.85037799997372,"msg":"request completed"}
+{"level":30,"time":1786224503119,"pid":523813,"hostname":"nixbook","reqId":"req-f","req":{"method":"GET","url":"/immich/wallpaper?t=1786224503108","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":44804},"msg":"incoming request"}
+{"level":30,"time":1786224503228,"pid":523813,"hostname":"nixbook","reqId":"req-f","res":{"statusCode":200},"responseTime":109.14570500000264,"msg":"request completed"}
+{"level":30,"time":1786224523115,"pid":523813,"hostname":"nixbook","reqId":"req-g","req":{"method":"GET","url":"/immich/wallpaper?t=1786224523092","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":51176},"msg":"incoming request"}
+{"level":30,"time":1786224523212,"pid":523813,"hostname":"nixbook","reqId":"req-g","res":{"statusCode":200},"responseTime":96.70579499998712,"msg":"request completed"}
+{"level":30,"time":1786224543114,"pid":523813,"hostname":"nixbook","reqId":"req-h","req":{"method":"GET","url":"/immich/wallpaper?t=1786224543109","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":50766},"msg":"incoming request"}
+{"level":30,"time":1786224543243,"pid":523813,"hostname":"nixbook","reqId":"req-h","res":{"statusCode":200},"responseTime":128.6294240000134,"msg":"request completed"}
+{"level":30,"time":1786224563116,"pid":523813,"hostname":"nixbook","reqId":"req-i","req":{"method":"GET","url":"/immich/wallpaper?t=1786224563093","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":48850},"msg":"incoming request"}
+{"level":30,"time":1786224563267,"pid":523813,"hostname":"nixbook","reqId":"req-i","res":{"statusCode":200},"responseTime":150.45504000000074,"msg":"request completed"}
+{"level":30,"time":1786224583115,"pid":523813,"hostname":"nixbook","reqId":"req-j","req":{"method":"GET","url":"/immich/wallpaper?t=1786224583110","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":53046},"msg":"incoming request"}
+{"level":30,"time":1786224583238,"pid":523813,"hostname":"nixbook","reqId":"req-j","res":{"statusCode":200},"responseTime":122.99615199997788,"msg":"request completed"}
+{"level":30,"time":1786224603116,"pid":523813,"hostname":"nixbook","reqId":"req-k","req":{"method":"GET","url":"/immich/wallpaper?t=1786224603094","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":37700},"msg":"incoming request"}
+{"level":30,"time":1786224603215,"pid":523813,"hostname":"nixbook","reqId":"req-k","res":{"statusCode":200},"responseTime":98.26189299998805,"msg":"request completed"}
+{"level":30,"time":1786224623117,"pid":523813,"hostname":"nixbook","reqId":"req-l","req":{"method":"GET","url":"/immich/wallpaper?t=1786224623094","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":58210},"msg":"incoming request"}
+{"level":30,"time":1786224623245,"pid":523813,"hostname":"nixbook","reqId":"req-l","res":{"statusCode":200},"responseTime":128.74774100002833,"msg":"request completed"}
+{"level":30,"time":1786224643133,"pid":523813,"hostname":"nixbook","reqId":"req-m","req":{"method":"GET","url":"/immich/wallpaper?t=1786224643095","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":58522},"msg":"incoming request"}
+{"level":30,"time":1786224643220,"pid":523813,"hostname":"nixbook","reqId":"req-m","res":{"statusCode":200},"responseTime":87.45147500000894,"msg":"request completed"}
+{"level":30,"time":1786224663114,"pid":523813,"hostname":"nixbook","reqId":"req-n","req":{"method":"GET","url":"/immich/wallpaper?t=1786224663095","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":43708},"msg":"incoming request"}
+{"level":30,"time":1786224663252,"pid":523813,"hostname":"nixbook","reqId":"req-n","res":{"statusCode":200},"responseTime":137.6500450000167,"msg":"request completed"}
+{"level":30,"time":1786224683117,"pid":523813,"hostname":"nixbook","reqId":"req-o","req":{"method":"GET","url":"/immich/wallpaper?t=1786224683112","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":50626},"msg":"incoming request"}
+{"level":30,"time":1786224683245,"pid":523813,"hostname":"nixbook","reqId":"req-o","res":{"statusCode":200},"responseTime":128.24285199999576,"msg":"request completed"}
+{"level":30,"time":1786224703115,"pid":523813,"hostname":"nixbook","reqId":"req-p","req":{"method":"GET","url":"/immich/wallpaper?t=1786224703112","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":39210},"msg":"incoming request"}
+{"level":30,"time":1786224703243,"pid":523813,"hostname":"nixbook","reqId":"req-p","res":{"statusCode":200},"responseTime":128.40003999997862,"msg":"request completed"}
+{"level":30,"time":1786224723114,"pid":523813,"hostname":"nixbook","reqId":"req-q","req":{"method":"GET","url":"/immich/wallpaper?t=1786224723113","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":52712},"msg":"incoming request"}
+{"level":30,"time":1786224723269,"pid":523813,"hostname":"nixbook","reqId":"req-q","res":{"statusCode":200},"responseTime":154.0418639999698,"msg":"request completed"}
+{"level":30,"time":1786224743117,"pid":523813,"hostname":"nixbook","reqId":"req-r","req":{"method":"GET","url":"/immich/wallpaper?t=1786224743113","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":42908},"msg":"incoming request"}
+{"level":30,"time":1786224743218,"pid":523813,"hostname":"nixbook","reqId":"req-r","res":{"statusCode":200},"responseTime":100.10933499998646,"msg":"request completed"}
+{"level":30,"time":1786224763122,"pid":523813,"hostname":"nixbook","reqId":"req-s","req":{"method":"GET","url":"/immich/wallpaper?t=1786224763097","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":39048},"msg":"incoming request"}
+{"level":30,"time":1786224763216,"pid":523813,"hostname":"nixbook","reqId":"req-s","res":{"statusCode":200},"responseTime":93.80414000002202,"msg":"request completed"}
+{"level":30,"time":1786224783115,"pid":523813,"hostname":"nixbook","reqId":"req-t","req":{"method":"GET","url":"/immich/wallpaper?t=1786224783097","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":49206},"msg":"incoming request"}
+{"level":30,"time":1786224783241,"pid":523813,"hostname":"nixbook","reqId":"req-t","res":{"statusCode":200},"responseTime":126.1070920000202,"msg":"request completed"}
+{"level":30,"time":1786224803117,"pid":523813,"hostname":"nixbook","reqId":"req-u","req":{"method":"GET","url":"/immich/wallpaper?t=1786224803114","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":39030},"msg":"incoming request"}
+{"level":30,"time":1786224803237,"pid":523813,"hostname":"nixbook","reqId":"req-u","res":{"statusCode":200},"responseTime":119.32642100000521,"msg":"request completed"}
+{"level":30,"time":1786224823117,"pid":523813,"hostname":"nixbook","reqId":"req-v","req":{"method":"GET","url":"/immich/wallpaper?t=1786224823098","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":33256},"msg":"incoming request"}
+{"level":30,"time":1786224823224,"pid":523813,"hostname":"nixbook","reqId":"req-v","res":{"statusCode":200},"responseTime":107.5986419999972,"msg":"request completed"}
+{"level":30,"time":1786224843118,"pid":523813,"hostname":"nixbook","reqId":"req-w","req":{"method":"GET","url":"/immich/wallpaper?t=1786224843099","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":57158},"msg":"incoming request"}
+{"level":30,"time":1786224843252,"pid":523813,"hostname":"nixbook","reqId":"req-w","res":{"statusCode":200},"responseTime":134.02564999996684,"msg":"request completed"}
+{"level":30,"time":1786224863118,"pid":523813,"hostname":"nixbook","reqId":"req-x","req":{"method":"GET","url":"/immich/wallpaper?t=1786224863099","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":39496},"msg":"incoming request"}
+{"level":30,"time":1786224863218,"pid":523813,"hostname":"nixbook","reqId":"req-x","res":{"statusCode":200},"responseTime":99.20758100005332,"msg":"request completed"}
+{"level":30,"time":1786224883117,"pid":523813,"hostname":"nixbook","reqId":"req-y","req":{"method":"GET","url":"/immich/wallpaper?t=1786224883099","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":38274},"msg":"incoming request"}
+{"level":30,"time":1786224883286,"pid":523813,"hostname":"nixbook","reqId":"req-y","res":{"statusCode":200},"responseTime":168.35743600002024,"msg":"request completed"}
+{"level":30,"time":1786224903115,"pid":523813,"hostname":"nixbook","reqId":"req-z","req":{"method":"GET","url":"/immich/wallpaper?t=1786224903100","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":50756},"msg":"incoming request"}
+{"level":30,"time":1786224903233,"pid":523813,"hostname":"nixbook","reqId":"req-z","res":{"statusCode":200},"responseTime":117.56534299999475,"msg":"request completed"}
+{"level":30,"time":1786224923120,"pid":523813,"hostname":"nixbook","reqId":"req-10","req":{"method":"GET","url":"/immich/wallpaper?t=1786224923117","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":44556},"msg":"incoming request"}
+{"level":30,"time":1786224923239,"pid":523813,"hostname":"nixbook","reqId":"req-10","res":{"statusCode":200},"responseTime":119.37897399999201,"msg":"request completed"}
+{"level":30,"time":1786224943118,"pid":523813,"hostname":"nixbook","reqId":"req-11","req":{"method":"GET","url":"/immich/wallpaper?t=1786224943101","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":44392},"msg":"incoming request"}
+{"level":30,"time":1786224943261,"pid":523813,"hostname":"nixbook","reqId":"req-11","res":{"statusCode":200},"responseTime":143.33228700002655,"msg":"request completed"}
+{"level":30,"time":1786224963117,"pid":523813,"hostname":"nixbook","reqId":"req-12","req":{"method":"GET","url":"/immich/wallpaper?t=1786224963101","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":38920},"msg":"incoming request"}
+{"level":30,"time":1786224963230,"pid":523813,"hostname":"nixbook","reqId":"req-12","res":{"statusCode":200},"responseTime":112.46056299994234,"msg":"request completed"}
+{"level":30,"time":1786224983121,"pid":523813,"hostname":"nixbook","reqId":"req-13","req":{"method":"GET","url":"/immich/wallpaper?t=1786224983101","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":49148},"msg":"incoming request"}
+{"level":30,"time":1786224983260,"pid":523813,"hostname":"nixbook","reqId":"req-13","res":{"statusCode":200},"responseTime":139.27978699991945,"msg":"request completed"}
+{"level":30,"time":1786225003120,"pid":523813,"hostname":"nixbook","reqId":"req-14","req":{"method":"GET","url":"/immich/wallpaper?t=1786225003102","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":46180},"msg":"incoming request"}
+{"level":30,"time":1786225003240,"pid":523813,"hostname":"nixbook","reqId":"req-14","res":{"statusCode":200},"responseTime":120.37465000001248,"msg":"request completed"}
+{"level":30,"time":1786225023118,"pid":523813,"hostname":"nixbook","reqId":"req-15","req":{"method":"GET","url":"/immich/wallpaper?t=1786225023102","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":42576},"msg":"incoming request"}
+{"level":30,"time":1786225023245,"pid":523813,"hostname":"nixbook","reqId":"req-15","res":{"statusCode":200},"responseTime":126.51312399993185,"msg":"request completed"}
+{"level":30,"time":1786225043119,"pid":523813,"hostname":"nixbook","reqId":"req-16","req":{"method":"GET","url":"/immich/wallpaper?t=1786225043103","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":48786},"msg":"incoming request"}
+{"level":30,"time":1786225043254,"pid":523813,"hostname":"nixbook","reqId":"req-16","res":{"statusCode":200},"responseTime":134.57221999997273,"msg":"request completed"}
+{"level":30,"time":1786225063119,"pid":523813,"hostname":"nixbook","reqId":"req-17","req":{"method":"GET","url":"/immich/wallpaper?t=1786225063103","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":49614},"msg":"incoming request"}
+{"level":30,"time":1786225063247,"pid":523813,"hostname":"nixbook","reqId":"req-17","res":{"statusCode":200},"responseTime":127.58939099998679,"msg":"request completed"}
+{"level":30,"time":1786225083119,"pid":523813,"hostname":"nixbook","reqId":"req-18","req":{"method":"GET","url":"/immich/wallpaper?t=1786225083103","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":51812},"msg":"incoming request"}
+{"level":30,"time":1786225083294,"pid":523813,"hostname":"nixbook","reqId":"req-18","res":{"statusCode":200},"responseTime":174.80975299992133,"msg":"request completed"}
+{"level":30,"time":1786225103119,"pid":523813,"hostname":"nixbook","reqId":"req-19","req":{"method":"GET","url":"/immich/wallpaper?t=1786225103104","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":43312},"msg":"incoming request"}
+{"level":30,"time":1786225103250,"pid":523813,"hostname":"nixbook","reqId":"req-19","res":{"statusCode":200},"responseTime":130.68395299999975,"msg":"request completed"}
+{"level":30,"time":1786225123118,"pid":523813,"hostname":"nixbook","reqId":"req-1a","req":{"method":"GET","url":"/immich/wallpaper?t=1786225123104","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":40076},"msg":"incoming request"}
+{"level":30,"time":1786225123232,"pid":523813,"hostname":"nixbook","reqId":"req-1a","res":{"statusCode":200},"responseTime":113.05223799997475,"msg":"request completed"}
+{"level":30,"time":1786225143121,"pid":523813,"hostname":"nixbook","reqId":"req-1b","req":{"method":"GET","url":"/immich/wallpaper?t=1786225143105","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":45402},"msg":"incoming request"}
+{"level":30,"time":1786225143233,"pid":523813,"hostname":"nixbook","reqId":"req-1b","res":{"statusCode":200},"responseTime":112.35232499998529,"msg":"request completed"}
+{"level":30,"time":1786225155872,"pid":528628,"hostname":"nixbook","msg":"Server listening at http://127.0.0.1:6767"}
+{"level":30,"time":1786225155873,"pid":528628,"hostname":"nixbook","msg":"Server listening at http://10.0.2.18:6767"}
+{"level":30,"time":1786225155873,"pid":528628,"hostname":"nixbook","msg":"Server listening at http://100.92.92.1:6767"}
+{"level":30,"time":1786225155873,"pid":528628,"hostname":"nixbook","msg":"GraphQL:  http://localhost:6767/graphql"}
+{"level":30,"time":1786225155873,"pid":528628,"hostname":"nixbook","msg":"CalDAV:   http://localhost:6767/dav/caldav"}
+{"level":30,"time":1786225155873,"pid":528628,"hostname":"nixbook","msg":"CardDAV:  http://localhost:6767/dav/carddav"}
+{"level":30,"time":1786225155873,"pid":528628,"hostname":"nixbook","msg":"WebDAV:   http://localhost:6767/dav/webdav"}
+{"level":30,"time":1786225164863,"pid":528628,"hostname":"nixbook","reqId":"req-1","req":{"method":"POST","url":"/graphql","host":"100.92.92.1:6290","remoteAddress":"127.0.0.1","remotePort":48972},"msg":"incoming request"}
+{"level":30,"time":1786225164916,"pid":528628,"hostname":"nixbook","reqId":"req-1","res":{"statusCode":200},"responseTime":51.992754999999306,"msg":"request completed"}
+{"level":30,"time":1786225164918,"pid":528628,"hostname":"nixbook","reqId":"req-2","req":{"method":"POST","url":"/graphql","host":"100.92.92.1:6290","remoteAddress":"127.0.0.1","remotePort":48986},"msg":"incoming request"}
+{"level":30,"time":1786225164923,"pid":528628,"hostname":"nixbook","reqId":"req-2","res":{"statusCode":200},"responseTime":4.773266000000149,"msg":"request completed"}
+{"level":30,"time":1786225164939,"pid":528628,"hostname":"nixbook","reqId":"req-3","req":{"method":"POST","url":"/graphql","host":"100.92.92.1:6290","remoteAddress":"127.0.0.1","remotePort":48996},"msg":"incoming request"}
+{"level":30,"time":1786225164945,"pid":528628,"hostname":"nixbook","reqId":"req-3","res":{"statusCode":200},"responseTime":6.108573000001343,"msg":"request completed"}
+{"level":30,"time":1786225164945,"pid":528628,"hostname":"nixbook","reqId":"req-4","req":{"method":"POST","url":"/graphql","host":"100.92.92.1:6290","remoteAddress":"127.0.0.1","remotePort":49008},"msg":"incoming request"}
+{"level":30,"time":1786225164949,"pid":528628,"hostname":"nixbook","reqId":"req-4","res":{"statusCode":200},"responseTime":3.235397999998895,"msg":"request completed"}
+{"level":30,"time":1786225164951,"pid":528628,"hostname":"nixbook","reqId":"req-5","req":{"method":"GET","url":"/immich/wallpaper?t=1786225164938","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":49016},"msg":"incoming request"}
+{"level":30,"time":1786225165126,"pid":528628,"hostname":"nixbook","reqId":"req-5","res":{"statusCode":200},"responseTime":175.52131199999894,"msg":"request completed"}
+{"level":30,"time":1786225169787,"pid":528628,"hostname":"nixbook","reqId":"req-6","req":{"method":"POST","url":"/logs/client","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":49022},"msg":"incoming request"}
+{"level":30,"time":1786225169789,"pid":528628,"hostname":"nixbook","reqId":"req-6","res":{"statusCode":401},"responseTime":2.1615809999984776,"msg":"request completed"}
+{"level":30,"time":1786225173172,"pid":528628,"hostname":"nixbook","reqId":"req-7","req":{"method":"POST","url":"/graphql","host":"100.92.92.1:6290","remoteAddress":"127.0.0.1","remotePort":53250},"msg":"incoming request"}
+{"level":30,"time":1786225173574,"pid":528628,"hostname":"nixbook","reqId":"req-7","res":{"statusCode":200},"responseTime":401.87637800000084,"msg":"request completed"}
+{"level":30,"time":1786225173720,"pid":528628,"hostname":"nixbook","reqId":"req-8","req":{"method":"GET","url":"/graphql?query=query+Dashboard+%7B%0A++myFamilies+%7B%0A++++id%0A++++name%0A++++calendars+%7B%0A++++++id%0A++++++name%0A++++++color%0A++++++owner+%7B%0A++++++++id%0A++++++++displayName%0A++++++%7D%0A++++++events+%7B%0A++++++++id%0A++++++++title%0A++++++++start%0A++++++++end%0A++++++++allDay%0A++++++++recurrence%0A++++++++exceptions%0A++++++++color%0A++++++%7D%0A++++%7D%0A++++members+%7B%0A++++++id%0A++++++role%0A++++++alias%0A++++++user+%7B%0A++++++++id%0A++++++++displayName%0A++++++++avatarUrl%0A++++++++accentColor%0A++++++++birthday%0A++++++%7D%0A++++%7D%0A++++leaderboard+%7B%0A++++++rank%0A++++++points%0A++++++member+%7B%0A++++++++alias%0A++++++++user+%7B%0A++++++++++id%0A++++++++++displayName%0A++++++++++avatarUrl%0A++++++++%7D%0A++++++%7D%0A++++%7D%0A++++chores+%7B%0A++++++id%0A++++++title%0A++++++assignments+%7B%0A++++++++id%0A++++++++status%0A++++++++assignee+%7B%0A++++++++++id%0A++++++++%7D%0A++++++%7D%0A++++%7D%0A++%7D%0A%7D&operationName=Dashboard&variables=%7B%7D","host":"100.92.92.1:6290","remoteAddress":"127.0.0.1","remotePort":53258},"msg":"incoming request"}
+{"level":30,"time":1786225173735,"pid":528628,"hostname":"nixbook","reqId":"req-8","res":{"statusCode":200},"responseTime":13.989948999998887,"msg":"request completed"}
+{"level":30,"time":1786225174882,"pid":528628,"hostname":"nixbook","reqId":"req-9","req":{"method":"POST","url":"/logs/client","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":53262},"msg":"incoming request"}
+{"level":30,"time":1786225174885,"pid":528628,"hostname":"nixbook","reqId":"req-9","res":{"statusCode":401},"responseTime":2.186766999999236,"msg":"request completed"}
+{"level":30,"time":1786225179692,"pid":528628,"hostname":"nixbook","reqId":"req-a","req":{"method":"GET","url":"/graphql?query=query+Folder%28%24familyId%3A+ID%21%2C+%24id%3A+ID%29+%7B%0A++folder%28familyId%3A+%24familyId%2C+id%3A+%24id%29+%7B%0A++++id%0A++++name%0A++++createdAt%0A++++parent+%7B%0A++++++id%0A++++++name%0A++++%7D%0A++++children+%7B%0A++++++id%0A++++++name%0A++++++createdAt%0A++++%7D%0A++++files+%7B%0A++++++id%0A++++++name%0A++++++size%0A++++++mimeType%0A++++++downloadUrl%0A++++++createdAt%0A++++++expiresAt%0A++++++deletedAt%0A++++++hasPassword%0A++++++uploadedBy+%7B%0A++++++++id%0A++++++++displayName%0A++++++++avatarUrl%0A++++++%7D%0A++++++folder+%7B%0A++++++++id%0A++++++++name%0A++++++%7D%0A++++++restrictedToMember+%7B%0A++++++++id%0A++++++++displayName%0A++++++++avatarUrl%0A++++++++accentColor%0A++++++%7D%0A++++%7D%0A++%7D%0A%7D&operationName=Folder&variables=%7B%22familyId%22%3A%22d4be8004-f3f1-4cd2-a689-7bb48574c5e5%22%2C%22id%22%3Anull%7D","host":"100.92.92.1:6290","remoteAddress":"127.0.0.1","remotePort":53266},"msg":"incoming request"}
+{"level":30,"time":1786225179697,"pid":528628,"hostname":"nixbook","reqId":"req-a","res":{"statusCode":200},"responseTime":4.5274610000014945,"msg":"request completed"}
+{"level":30,"time":1786225179877,"pid":528628,"hostname":"nixbook","reqId":"req-b","req":{"method":"POST","url":"/logs/client","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":53270},"msg":"incoming request"}
+{"level":30,"time":1786225179878,"pid":528628,"hostname":"nixbook","reqId":"req-b","res":{"statusCode":401},"responseTime":0.5009849999987637,"msg":"request completed"}
+{"level":30,"time":1786225182964,"pid":528628,"hostname":"nixbook","reqId":"req-c","req":{"method":"POST","url":"/graphql","host":"100.92.92.1:6290","remoteAddress":"127.0.0.1","remotePort":55654},"msg":"incoming request"}
+{"level":30,"time":1786225182973,"pid":528628,"hostname":"nixbook","reqId":"req-c","res":{"statusCode":200},"responseTime":8.238608999999997,"msg":"request completed"}
+{"level":30,"time":1786225183014,"pid":528628,"hostname":"nixbook","reqId":"req-d","req":{"method":"PUT","url":"/upload/bbeedc4c-a9eb-41d3-ac65-51372c425322","host":"localhost:6767","remoteAddress":"127.0.0.1","remotePort":55660},"msg":"incoming request"}
+{"level":30,"time":1786225183015,"pid":528628,"hostname":"nixbook","reqId":"req-d","res":{"statusCode":401},"responseTime":0.8881479999981821,"msg":"request completed"}
+{"level":30,"time":1786225315061,"pid":529700,"hostname":"nixbook","msg":"Server listening at http://127.0.0.1:6767"}
+{"level":30,"time":1786225315061,"pid":529700,"hostname":"nixbook","msg":"Server listening at http://10.0.2.18:6767"}
+{"level":30,"time":1786225315061,"pid":529700,"hostname":"nixbook","msg":"Server listening at http://100.92.92.1:6767"}
+{"level":30,"time":1786225315061,"pid":529700,"hostname":"nixbook","msg":"GraphQL:  http://localhost:6767/graphql"}
+{"level":30,"time":1786225315061,"pid":529700,"hostname":"nixbook","msg":"CalDAV:   http://localhost:6767/dav/caldav"}
+{"level":30,"time":1786225315061,"pid":529700,"hostname":"nixbook","msg":"CardDAV:  http://localhost:6767/dav/carddav"}
+{"level":30,"time":1786225315061,"pid":529700,"hostname":"nixbook","msg":"WebDAV:   http://localhost:6767/dav/webdav"}
+{"level":30,"time":1786225368025,"pid":530112,"hostname":"nixbook","msg":"Server listening at http://127.0.0.1:6767"}
+{"level":30,"time":1786225368025,"pid":530112,"hostname":"nixbook","msg":"Server listening at http://10.0.2.18:6767"}
+{"level":30,"time":1786225368025,"pid":530112,"hostname":"nixbook","msg":"Server listening at http://100.92.92.1:6767"}
+{"level":30,"time":1786225368025,"pid":530112,"hostname":"nixbook","msg":"GraphQL:  http://localhost:6767/graphql"}
+{"level":30,"time":1786225368025,"pid":530112,"hostname":"nixbook","msg":"CalDAV:   http://localhost:6767/dav/caldav"}
+{"level":30,"time":1786225368025,"pid":530112,"hostname":"nixbook","msg":"CardDAV:  http://localhost:6767/dav/carddav"}
+{"level":30,"time":1786225368025,"pid":530112,"hostname":"nixbook","msg":"WebDAV:   http://localhost:6767/dav/webdav"}
+{"level":30,"time":1786225372388,"pid":530181,"hostname":"nixbook","msg":"Server listening at http://127.0.0.1:6767"}
+{"level":30,"time":1786225372388,"pid":530181,"hostname":"nixbook","msg":"Server listening at http://10.0.2.18:6767"}
+{"level":30,"time":1786225372388,"pid":530181,"hostname":"nixbook","msg":"Server listening at http://100.92.92.1:6767"}
+{"level":30,"time":1786225372388,"pid":530181,"hostname":"nixbook","msg":"GraphQL:  http://localhost:6767/graphql"}
+{"level":30,"time":1786225372388,"pid":530181,"hostname":"nixbook","msg":"CalDAV:   http://localhost:6767/dav/caldav"}
+{"level":30,"time":1786225372388,"pid":530181,"hostname":"nixbook","msg":"CardDAV:  http://localhost:6767/dav/carddav"}
+{"level":30,"time":1786225372388,"pid":530181,"hostname":"nixbook","msg":"WebDAV:   http://localhost:6767/dav/webdav"}
+{"level":30,"time":1786225379130,"pid":530263,"hostname":"nixbook","msg":"Server listening at http://127.0.0.1:6767"}
+{"level":30,"time":1786225379130,"pid":530263,"hostname":"nixbook","msg":"Server listening at http://10.0.2.18:6767"}
+{"level":30,"time":1786225379130,"pid":530263,"hostname":"nixbook","msg":"Server listening at http://100.92.92.1:6767"}
+{"level":30,"time":1786225379130,"pid":530263,"hostname":"nixbook","msg":"GraphQL:  http://localhost:6767/graphql"}
+{"level":30,"time":1786225379130,"pid":530263,"hostname":"nixbook","msg":"CalDAV:   http://localhost:6767/dav/caldav"}
+{"level":30,"time":1786225379130,"pid":530263,"hostname":"nixbook","msg":"CardDAV:  http://localhost:6767/dav/carddav"}
+{"level":30,"time":1786225379130,"pid":530263,"hostname":"nixbook","msg":"WebDAV:   http://localhost:6767/dav/webdav"}

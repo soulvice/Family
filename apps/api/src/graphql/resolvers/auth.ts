@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql'
 import { hashPassword, verifyPassword } from '../../auth/password.js'
 import { signAccessToken, signRefreshToken } from '../../auth/jwt.js'
-import { makeRefreshCookie, clearRefreshCookie } from '../../context.js'
+import { makeRefreshCookie, clearRefreshCookies } from '../../context.js'
 import type { Context } from '../../context.js'
 import type { DbUser, DbRefreshToken } from '@family/db'
 
@@ -264,7 +264,7 @@ export const authResolvers = {
         .get(token) as unknown as DbRefreshToken | null
 
       if (!stored || new Date(stored.expires_at) < new Date()) {
-        ctx.setCookie(clearRefreshCookie())
+        clearRefreshCookies().forEach((c) => ctx.setCookie(c))
         throw new GraphQLError('Session expired', { extensions: { code: 'UNAUTHENTICATED' } })
       }
 
@@ -276,7 +276,7 @@ export const authResolvers = {
       if (ctx.user) {
         ctx.db.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').run(ctx.user.id)
       }
-      ctx.setCookie(clearRefreshCookie())
+      clearRefreshCookies().forEach((c) => ctx.setCookie(c))
       return true
     },
 

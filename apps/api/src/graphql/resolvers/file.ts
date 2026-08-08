@@ -123,7 +123,9 @@ export const fileResolvers = {
     parent: (r: DbFolder, _: unknown, ctx: Context) =>
       r.parent_id ? ctx.db.prepare('SELECT * FROM folders WHERE id = ?').get(r.parent_id) : null,
     children: (r: DbFolder, _: unknown, ctx: Context) =>
-      r.id === 'root' ? [] : ctx.db.prepare('SELECT * FROM folders WHERE parent_id = ?').all(r.id),
+      r.id === 'root'
+        ? ctx.db.prepare('SELECT * FROM folders WHERE family_id = ? AND parent_id IS NULL ORDER BY name').all(r.family_id)
+        : ctx.db.prepare('SELECT * FROM folders WHERE parent_id = ? ORDER BY name').all(r.id),
     files: (r: DbFolder, _: unknown, ctx: Context) => {
       const user = ctx.user
       const folderId = r.id === 'root' ? null : r.id

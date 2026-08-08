@@ -26,6 +26,7 @@ import {
   BreadcrumbPage, BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb'
 import { useAuth } from '@/contexts/auth-context'
+import { getAccessToken } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 import {
   HEALTH_FAMILY_QUERY,
@@ -1094,10 +1095,14 @@ export function FilesPage() {
         const uploadUrl = result.data?.requestUpload?.uploadUrl as string | undefined
         if (uploadUrl) {
           try {
+            const token = getAccessToken()
             const res = await fetch(uploadUrl, {
               method: 'PUT',
               body: file,
-              headers: { 'Content-Type': mimeType },
+              headers: {
+                'Content-Type': mimeType,
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
               credentials: 'include',
             })
             if (!res.ok) throw new Error(`HTTP ${res.status}`)

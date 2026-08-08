@@ -25,11 +25,15 @@ export function parseCookieHeader(header: string | null, name: string): string |
 }
 
 export function makeRefreshCookie(token: string): string {
-  return `${REFRESH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/graphql; Max-Age=${COOKIE_MAX_AGE}`
+  return `${REFRESH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE}`
 }
 
-export function clearRefreshCookie(): string {
-  return `${REFRESH_COOKIE}=; HttpOnly; SameSite=Strict; Path=/graphql; Max-Age=0`
+// Returns two Set-Cookie directives: clears both the current path and old Path=/graphql sessions.
+export function clearRefreshCookies(): string[] {
+  return [
+    `${REFRESH_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
+    `${REFRESH_COOKIE}=; HttpOnly; SameSite=Strict; Path=/graphql; Max-Age=0`,
+  ]
 }
 
 export async function createWsContext(bearerToken?: string): Promise<Context> {
