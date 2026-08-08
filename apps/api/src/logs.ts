@@ -16,7 +16,7 @@ function authUser(request: FastifyRequest) {
   const rt = parseCookieHeader(cookie, REFRESH_COOKIE)
   if (rt) {
     const stored = db.prepare(
-      'SELECT user_id FROM refresh_tokens WHERE token = ? AND expires_at > datetime("now")',
+      "SELECT user_id FROM refresh_tokens WHERE token = ? AND expires_at > datetime('now')",
     ).get(rt) as { user_id: string } | undefined
     if (stored) {
       return db.prepare('SELECT * FROM users WHERE id = ?').get(stored.user_id) as { id: string } | null
