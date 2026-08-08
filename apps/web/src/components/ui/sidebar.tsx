@@ -365,7 +365,7 @@ export function SidebarHeader({
 }: React.ComponentProps<"div">): React.ReactElement {
   return (
     <div
-      className={cn("flex flex-col gap-2 p-2", className)}
+      className={cn("flex flex-col gap-2 p-2 group-data-[collapsible=icon]:overflow-hidden", className)}
       data-sidebar="header"
       data-slot="sidebar-header"
       {...props}
@@ -379,7 +379,7 @@ export function SidebarFooter({
 }: React.ComponentProps<"div">): React.ReactElement {
   return (
     <div
-      className={cn("flex flex-col gap-2 p-2", className)}
+      className={cn("flex flex-col gap-2 p-2 group-data-[collapsible=icon]:overflow-hidden", className)}
       data-sidebar="footer"
       data-slot="sidebar-footer"
       {...props}

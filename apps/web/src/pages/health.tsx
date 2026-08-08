@@ -46,6 +46,16 @@ function nowIso() {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
+// datetime-local inputs give "YYYY-MM-DDTHH:mm" with no timezone suffix.
+// Parsing that string with new Date() is browser-inconsistent (UTC vs local).
+// Using positional constructor args always means local time.
+function localInputToUtcIso(localStr: string): string {
+  const [datePart, timePart] = localStr.split('T')
+  const [y, m, d] = datePart!.split('-').map(Number)
+  const [h, min] = timePart!.split(':').map(Number)
+  return new Date(y!, m! - 1, d!, h!, min!).toISOString()
+}
+
 function formatGivenAt(iso: string) {
   try {
     const d = parseISO(iso)
@@ -394,7 +404,7 @@ function LogMetricDialog({ open, onClose, memberId, familyId, metricType, onLogg
     if (isNaN(num)) return
     setBusy(true)
     try {
-      const res = await logMetric({ memberId, familyId, type: metricType, value: num, unit, measuredAt: new Date(measuredAt).toISOString(), notes: notes || null })
+      const res = await logMetric({ memberId, familyId, type: metricType, value: num, unit, measuredAt: localInputToUtcIso(measuredAt), notes: notes || null })
       if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
       toastManager.add({ title: `${metricLabel(metricType)} logged.` }); onLogged(); onClose()
     } finally { setBusy(false) }
@@ -476,7 +486,7 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
     if (!assignmentId || !amount.trim()) return
     setBusy(true)
     try {
-      const res = await logDose({ assignmentId, amount: amount.trim(), givenAt: new Date(givenAt).toISOString(), notes: notes || null })
+      const res = await logDose({ assignmentId, amount: amount.trim(), givenAt: localInputToUtcIso(givenAt), notes: notes || null })
       if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
       toastManager.add({ title: 'Dose recorded!' }); onLogged(); handleClose()
     } finally { setBusy(false) }
