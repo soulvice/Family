@@ -242,18 +242,25 @@ html {
     }
   html {
     @apply font-sans font-mono;
-    overflow-x: hidden;
+    /* Lock the document to exactly the viewport — prevents body-level scrolling
+     * in iOS Safari webapp (PWA) mode where portal nodes (Drawers, Dialogs) that
+     * use position:absolute on iOS can extend body's scroll height beyond 100dvh,
+     * making the in-flow MobileNav ride up with the page scroll. */
+    height: 100dvh;
+    overflow: hidden;
     overscroll-behavior: none;
     }
   body {
     @apply bg-background text-foreground;
-    overflow-x: hidden;
+    height: 100dvh;
+    overflow: hidden;
     overscroll-behavior: none;
     }
   code, kbd, samp, pre {
     font-family: var(--font-mono);
     }
   #root {
-    overflow-x: hidden;
+    height: 100dvh;
+    overflow: hidden;
     }
 }
