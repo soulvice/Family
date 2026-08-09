@@ -65,7 +65,7 @@ function localToUtcIso(localStr: string, tzid: string): string | null {
   const m = localStr.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/)
   if (!m) return null
   const [, yr, mo, dy, hr, mn, sc] = m
-  // Candidate: treat localStr as UTC and then correct
+  // Candidate: treat localStr as UTC, then apply the real offset
   const candidate = Date.UTC(Number(yr), Number(mo) - 1, Number(dy), Number(hr), Number(mn), Number(sc))
   try {
     const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -73,7 +73,6 @@ function localToUtcIso(localStr: string, tzid: string): string | null {
       year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
     })
-    // Binary-search-free approach: get the offset at the candidate and apply it
     const parts = Object.fromEntries(fmt.formatToParts(candidate).map((p) => [p.type, p.value]))
     const wallMs = Date.UTC(
       Number(parts.year), Number(parts.month) - 1, Number(parts.day),
@@ -81,8 +80,15 @@ function localToUtcIso(localStr: string, tzid: string): string | null {
     )
     const offsetMs = wallMs - candidate
     const utcMs = candidate - offsetMs
-    return new Date(utcMs).toISOString().replace('.000Z', 'Z').replace(/\.\d{3}Z$/, 'Z')
+    return new Date(utcMs).toISOString().replace(/\.\d{3}Z$/, 'Z')
   } catch {
+    // IANA lookup failed — try parsing as a raw GMT offset (e.g. GMT+1000, GMT-05:00, UTC+5)
+    const gm = tzid.match(/^(?:GMT|UTC)([+-])(\d{1,2})(?::?(\d{2}))?$/)
+    if (gm) {
+      const sign = gm[1] === '+' ? 1 : -1
+      const offsetMs = sign * (Number(gm[2]) * 60 + Number(gm[3] ?? 0)) * 60_000
+      return new Date(candidate - offsetMs).toISOString().replace(/\.\d{3}Z$/, 'Z')
+    }
     return null
   }
 }
@@ -226,11 +232,24 @@ export async function runEmailPoll(log: Log): Promise<number> {
                 const skipped: string[] = []
                 for (const icsText of icsTexts) {
                   const events = parseIcs(icsText)
+                  const unfolded = icsText.replace(/\r\n[ \t]/g, '').replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '')
+                  const rawBlocks = unfolded.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) ?? []
+                  const blockDiag = rawBlocks.map((b) => {
+                    const getF = (k: string) => b.match(new RegExp(`^${k}(?:;[^:]*)?:(.*)$`, 'm'))?.[1]?.trim() ?? null
+                    // Find the full DTSTART line (before value extraction) to see TZID etc.
+                    const dtstartLine = b.match(/^DTSTART[^\r\n]*/m)?.[0] ?? null
+                    return {
+                      uid: getF('UID'),
+                      summary: getF('SUMMARY'),
+                      dtstart_line: dtstartLine,
+                      dtstart_val: getF('DTSTART'),
+                    }
+                  })
                   log.info({
                     icsLen: icsText.length,
-                    hasVevent: icsText.includes('BEGIN:VEVENT'),
+                    blockCount: rawBlocks.length,
+                    blocks: blockDiag,
                     eventCount: events.length,
-                    preview: icsText.slice(0, 300),
                   }, '[email-ingest] ICS parse result')
                   for (const event of events) {
                     const exists = db.prepare('SELECT id FROM calendar_events WHERE ical_uid = ?').get(event.uid)
