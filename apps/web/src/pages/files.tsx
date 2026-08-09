@@ -54,6 +54,24 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
 }
 
+// retention = min_age + (min_age - max_age) * ((size / max_size) - 1)^3
+const RETENTION_MIN_DAYS = 30
+const RETENTION_MAX_DAYS = 365
+const RETENTION_MAX_BYTES = 512 * 1024 * 1024
+
+function fileRetentionDays(sizeBytes: number): number {
+  const ratio = sizeBytes / RETENTION_MAX_BYTES - 1
+  const raw = RETENTION_MIN_DAYS + (RETENTION_MIN_DAYS - RETENTION_MAX_DAYS) * Math.pow(ratio, 3)
+  return Math.round(Math.max(RETENTION_MIN_DAYS, Math.min(RETENTION_MAX_DAYS, raw)))
+}
+
+function resolveExpiresAt(file: { expiresAt: string | null; createdAt: string; size: number }): string {
+  if (file.expiresAt) return file.expiresAt
+  const d = new Date(file.createdAt)
+  d.setDate(d.getDate() + fileRetentionDays(file.size))
+  return d.toISOString()
+}
+
 function formatExpiry(expiresAt: string | null): string | null {
   if (!expiresAt) return null
   const days = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000)
@@ -748,8 +766,10 @@ function FileCard({
   onTrash: (id: string) => void
 }) {
   const Icon = fileIcon(file.mimeType)
-  const expiry = formatExpiry(file.expiresAt)
-  const near = isNearExpiry(file.expiresAt)
+  const effectiveExpiry = resolveExpiresAt(file)
+  const expiry = formatExpiry(effectiveExpiry)
+  const near = isNearExpiry(effectiveExpiry)
+  const isAutoExpiry = !file.expiresAt
 
   return (
     <div
@@ -775,11 +795,12 @@ function FileCard({
         {expiry && (
           <Badge
             variant="outline"
+            title={isAutoExpiry ? 'Auto-expiry based on file size' : undefined}
             className={cn(
               'text-[10px] px-1.5 py-0 h-5',
               near
                 ? 'border-orange-400 text-orange-600 dark:text-orange-400'
-                : 'text-muted-foreground',
+                : isAutoExpiry ? 'text-muted-foreground/60 border-dashed' : 'text-muted-foreground',
             )}
           >
             {expiry}
@@ -835,8 +856,10 @@ function FileRow({
   onTrash: (id: string) => void
 }) {
   const Icon = fileIcon(file.mimeType)
-  const expiry = formatExpiry(file.expiresAt)
-  const near = isNearExpiry(file.expiresAt)
+  const effectiveExpiry = resolveExpiresAt(file)
+  const expiry = formatExpiry(effectiveExpiry)
+  const near = isNearExpiry(effectiveExpiry)
+  const isAutoExpiry = !file.expiresAt
 
   return (
     <div
@@ -875,11 +898,12 @@ function FileRow({
       {expiry && (
         <Badge
           variant="outline"
+          title={isAutoExpiry ? 'Auto-expiry based on file size' : undefined}
           className={cn(
             'text-xs hidden sm:flex shrink-0',
             near
               ? 'border-orange-400 text-orange-600 dark:text-orange-400'
-              : 'text-muted-foreground',
+              : isAutoExpiry ? 'text-muted-foreground/60 border-dashed' : 'text-muted-foreground',
           )}
         >
           {expiry}

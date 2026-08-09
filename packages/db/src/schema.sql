@@ -316,3 +316,16 @@ CREATE TABLE IF NOT EXISTS intake_logs (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_intake_logs_family_type ON intake_logs(family_id, type, logged_at);
+
+-- Email ingest log
+CREATE TABLE IF NOT EXISTS email_ingest_log (
+  id           TEXT PRIMARY KEY,
+  message_uid  TEXT NOT NULL,
+  mailbox      TEXT NOT NULL,
+  subject      TEXT,
+  from_address TEXT,
+  processed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  result       TEXT NOT NULL,
+  detail       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_email_ingest_log_processed ON email_ingest_log(processed_at);

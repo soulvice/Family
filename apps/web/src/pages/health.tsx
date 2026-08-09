@@ -1,11 +1,12 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useQuery, useMutation } from 'urql'
 import { format, parseISO, isToday, isYesterday } from 'date-fns'
+import { TZDate } from '@date-fns/tz'
 import {
   PillIcon, PlusIcon, CameraIcon, Trash2Icon, PencilIcon,
   ClockIcon, AlertCircleIcon, ActivityIcon, CheckIcon,
   ChevronDownIcon, ChevronUpIcon, ScaleIcon, RulerIcon, ThermometerIcon,
-  ScanBarcodeIcon, GlassWaterIcon, CoffeeIcon,
+  ScanBarcodeIcon, GlassWaterIcon, CoffeeIcon, UsersIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -25,7 +26,9 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { useAuth } from '@/contexts/auth-context'
+import { useTimezone } from '@/contexts/timezone-context'
 import { BarcodeScanner } from '@/components/barcode-scanner'
+import { DateTimePicker } from '@/components/ui/date-picker'
 import { cn } from '@/lib/utils'
 import {
   HEALTH_FAMILY_QUERY, FAMILY_MEDICATIONS_QUERY, MEMBER_HEALTH_METRICS_QUERY,
@@ -36,18 +39,18 @@ import {
   LOG_HEALTH_METRIC_MUTATION, DELETE_HEALTH_METRIC_MUTATION,
   LOG_AD_HOC_DOSE_MUTATION, DELETE_AD_HOC_DOSE_MUTATION,
   FAMILY_INTAKE_LOGS_QUERY, LOG_INTAKE_MUTATION, DELETE_INTAKE_LOG_MUTATION,
-  type GqlMedication, type GqlMedicationAssignment, type GqlMedicationLog, type GqlHealthMetric,
-  type GqlAdHocDoseLog, type GqlIntakeLog,
+  FAMILY_HEALTH_TIMELINE_QUERY,
+  type GqlMedication, type GqlMedicationAssignment, type GqlHealthMetric,
+  type GqlAdHocDoseLog, type GqlIntakeLog, type GqlHealthTimelineEntry,
 } from '@/lib/gql'
 
 const API_BASE = import.meta.env.VITE_API_URL?.replace('/graphql', '') ?? ''
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function nowIso() {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+// Returns "YYYY-MM-DDTHH:mm" in the given timezone (for DateTimePicker initial value)
+function nowIsoInTz(tz: string): string {
+  return format(new TZDate(new Date(), tz), "yyyy-MM-dd'T'HH:mm")
 }
 
 // datetime-local inputs give "YYYY-MM-DDTHH:mm" with no timezone suffix.
@@ -394,9 +397,10 @@ function LogMetricDialog({ open, onClose, memberId, familyId, metricType, onLogg
   open: boolean; onClose: () => void; memberId: string; familyId: string
   metricType: 'WEIGHT' | 'HEIGHT' | 'TEMPERATURE'; onLogged: () => void
 }) {
+  const tz = useTimezone()
   const [value, setValue] = useState('')
   const [unit, setUnit] = useState(defaultUnit(metricType))
-  const [measuredAt, setMeasuredAt] = useState(nowIso())
+  const [measuredAt, setMeasuredAt] = useState(() => nowIsoInTz(tz))
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [, logMetric] = useMutation(LOG_HEALTH_METRIC_MUTATION)
@@ -436,7 +440,7 @@ function LogMetricDialog({ open, onClose, memberId, familyId, metricType, onLogg
               </Field>
               <Field>
                 <FieldLabel>Date & time</FieldLabel>
-                <Input type="datetime-local" value={measuredAt} onChange={(e) => setMeasuredAt(e.target.value)} required />
+                <DateTimePicker value={measuredAt} onChange={setMeasuredAt} />
               </Field>
               <Field>
                 <FieldLabel>Notes</FieldLabel>
@@ -460,11 +464,12 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
   open: boolean; onClose: () => void; familyId: string
   members: FamilyMember[]; medications: GqlMedication[]; onLogged: () => void
 }) {
+  const tz = useTimezone()
   const [memberId, setMemberId] = useState('')
   const [assignmentId, setAssignmentId] = useState('')
   const [adHocMedId, setAdHocMedId] = useState('')
   const [amount, setAmount] = useState('')
-  const [givenAt, setGivenAt] = useState(nowIso())
+  const [givenAt, setGivenAt] = useState(() => nowIsoInTz(tz))
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [assignMed, setAssignMed] = useState<GqlMedication | null>(null)
@@ -473,7 +478,7 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
 
   function reset() {
     setMemberId(''); setAssignmentId(''); setAdHocMedId(''); setAmount('')
-    setGivenAt(nowIso()); setNotes('')
+    setGivenAt(nowIsoInTz(tz)); setNotes('')
   }
 
   function handleClose() { reset(); onClose() }
@@ -665,7 +670,7 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
                     </Field>
                     <Field>
                       <FieldLabel>Date & time</FieldLabel>
-                      <Input type="datetime-local" value={givenAt} onChange={(e) => setGivenAt(e.target.value)} required />
+                      <DateTimePicker value={givenAt} onChange={setGivenAt} />
                     </Field>
                     <Field>
                       <FieldLabel>Notes</FieldLabel>
@@ -838,169 +843,495 @@ function MemberBiometricsSection({ member, familyId }: { member: FamilyMember; f
   )
 }
 
-// ─── Timeline ─────────────────────────────────────────────────────────────────
+// ─── Unified timeline ─────────────────────────────────────────────────────────
 
-interface TEntry {
-  id: string
-  givenAt: string
-  amount: string
-  notes: string | null
-  loggedBy: GqlMedicationLog['loggedBy']
-  medication: { id: string; name: string; photoUrl: string | null }
-  member: FamilyMember
+const PAGE_SIZE = 50
+
+function entryIcon(entry: GqlHealthTimelineEntry) {
+  if (entry.type === 'medication_log' || entry.type === 'ad_hoc_dose') return PillIcon
+  if (entry.type === 'intake') {
+    return entry.intakeType === 'COFFEE' ? CoffeeIcon : GlassWaterIcon
+  }
+  if (entry.metricType === 'WEIGHT') return ScaleIcon
+  if (entry.metricType === 'HEIGHT') return RulerIcon
+  return ThermometerIcon
 }
 
-const PAGE_SIZE = 20
+function entryNodeColor(entry: GqlHealthTimelineEntry) {
+  if (entry.type === 'medication_log' || entry.type === 'ad_hoc_dose') return 'text-violet-500'
+  if (entry.type === 'intake') {
+    return entry.intakeType === 'COFFEE' ? 'text-amber-600' : 'text-blue-500'
+  }
+  return 'text-green-600'
+}
 
-function MedicationTimeline({ medications, members, onDeleteLog }: {
-  medications: GqlMedication[]; members: FamilyMember[]; onDeleteLog: (id: string) => void
+function entryTitle(entry: GqlHealthTimelineEntry) {
+  if (entry.type === 'medication_log' || entry.type === 'ad_hoc_dose') return entry.medicationName ?? 'Medication'
+  if (entry.type === 'intake') return entry.intakeType === 'COFFEE' ? 'Coffee' : 'Water'
+  if (entry.metricType === 'WEIGHT') return 'Weight'
+  if (entry.metricType === 'HEIGHT') return 'Height'
+  return 'Temperature'
+}
+
+function entrySubtitle(entry: GqlHealthTimelineEntry) {
+  if (entry.type === 'medication_log' || entry.type === 'ad_hoc_dose') return entry.dosageAmount ?? null
+  if (entry.type === 'intake' && entry.intakeAmountMl != null) {
+    return entry.intakeAmountMl >= 1000
+      ? `${(entry.intakeAmountMl / 1000).toFixed(1)} L`
+      : `${entry.intakeAmountMl} mL`
+  }
+  if (entry.metricValue != null) return `${entry.metricValue}${entry.metricUnit ? ` ${entry.metricUnit}` : ''}`
+  return null
+}
+
+function UnifiedTimeline({ familyId, members, refetchToken }: {
+  familyId: string; members: FamilyMember[]; refetchToken: number
 }) {
-  const memberMap = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
-
-  const allEntries = useMemo<TEntry[]>(() => {
-    const entries: TEntry[] = []
-    for (const med of medications) {
-      for (const asgn of med.assignments) {
-        const member = memberMap.get(asgn.member.id)
-        if (!member) continue
-        for (const log of asgn.logs) {
-          entries.push({
-            id: log.id, givenAt: log.givenAt, amount: log.amount,
-            notes: log.notes, loggedBy: log.loggedBy,
-            medication: { id: med.id, name: med.name, photoUrl: med.photoUrl },
-            member,
-          })
-        }
-      }
-    }
-    entries.sort((a, b) => new Date(b.givenAt).getTime() - new Date(a.givenAt).getTime())
-    return entries
-  }, [medications, memberMap])
-
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
+  const [offset, setOffset] = useState(0)
+  const [allEntries, setAllEntries] = useState<GqlHealthTimelineEntry[]>([])
   const loaderRef = useRef<HTMLDivElement>(null)
+  const prevTokenRef = useRef(refetchToken)
+
+  const [{ data, fetching }, refetch] = useQuery({
+    query: FAMILY_HEALTH_TIMELINE_QUERY,
+    variables: { familyId, memberId: selectedMemberId, limit: PAGE_SIZE, offset },
+  })
+
+  // Reset on member filter change or external refetch token
+  useEffect(() => {
+    if (prevTokenRef.current !== refetchToken) {
+      prevTokenRef.current = refetchToken
+      setOffset(0)
+      setAllEntries([])
+      refetch({ requestPolicy: 'network-only' })
+    }
+  }, [refetchToken, refetch])
 
   useEffect(() => {
-    setVisibleCount(PAGE_SIZE)
-  }, [allEntries.length])
+    setOffset(0)
+    setAllEntries([])
+  }, [selectedMemberId])
+
+  useEffect(() => {
+    const incoming: GqlHealthTimelineEntry[] = data?.familyHealthTimeline ?? []
+    if (incoming.length === 0) return
+    setAllEntries((prev) => {
+      const ids = new Set(prev.map((e) => e.id))
+      return [...prev, ...incoming.filter((e) => !ids.has(e.id))]
+    })
+  }, [data])
+
+  const [, deleteMedLog] = useMutation(DELETE_MEDICATION_LOG_MUTATION)
+  const [, deleteAdHoc] = useMutation(DELETE_AD_HOC_DOSE_MUTATION)
+  const [, deleteMetric] = useMutation(DELETE_HEALTH_METRIC_MUTATION)
+  const [, deleteIntake] = useMutation(DELETE_INTAKE_LOG_MUTATION)
+
+  async function handleDelete(entry: GqlHealthTimelineEntry) {
+    if (!confirm('Delete this entry?')) return
+    let res
+    if (entry.type === 'medication_log') res = await deleteMedLog({ id: entry.id })
+    else if (entry.type === 'ad_hoc_dose') res = await deleteAdHoc({ id: entry.id })
+    else if (entry.type === 'health_metric') res = await deleteMetric({ id: entry.id })
+    else res = await deleteIntake({ id: entry.id })
+    if (res?.error) { toastManager.add({ title: 'Failed to delete' }); return }
+    setAllEntries((prev) => prev.filter((e) => e.id !== entry.id))
+  }
+
+  const hasMore = (data?.familyHealthTimeline?.length ?? 0) === PAGE_SIZE
 
   useEffect(() => {
     const el = loaderRef.current
-    if (!el) return
+    if (!el || !hasMore) return
     const observer = new IntersectionObserver(
-      ([entry]) => { if (entry?.isIntersecting) setVisibleCount(c => Math.min(c + PAGE_SIZE, allEntries.length)) },
-      { rootMargin: '150px' },
+      ([ent]) => { if (ent?.isIntersecting && !fetching) setOffset((o) => o + PAGE_SIZE) },
+      { rootMargin: '200px' },
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [allEntries.length])
-
-  const visible = allEntries.slice(0, visibleCount)
+  }, [hasMore, fetching])
 
   const groups = useMemo(() => {
-    const result: Array<{ label: string; entries: TEntry[] }> = []
-    for (const entry of visible) {
-      const d = parseISO(entry.givenAt)
+    const result: Array<{ label: string; entries: GqlHealthTimelineEntry[] }> = []
+    for (const entry of allEntries) {
+      let d: Date
+      try { d = parseISO(entry.timestamp) } catch { continue }
       const label = isToday(d) ? 'Today' : isYesterday(d) ? 'Yesterday' : format(d, 'MMMM d, yyyy')
       const last = result[result.length - 1]
       if (last?.label === label) last.entries.push(entry)
       else result.push({ label, entries: [entry] })
     }
     return result
-  }, [visible])
-
-  if (allEntries.length === 0) {
-    return (
-      <Empty className="py-16">
-        <PillIcon className="size-10 text-muted-foreground/30" />
-        <EmptyDescription>No doses recorded yet. Press "Record dose" to get started.</EmptyDescription>
-      </Empty>
-    )
-  }
+  }, [allEntries])
 
   return (
-    <div>
-      {groups.map((group, gi) => (
-        <div key={group.label}>
-          {/* Date header */}
-          <div className={cn('flex items-center gap-3 mb-4', gi > 0 && 'mt-8')}>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">{group.label}</span>
-            <div className="flex-1 h-px bg-border" />
-          </div>
-
-          {/* Entries */}
-          <div className="relative pl-8">
-            {/* Vertical line */}
-            <div className="absolute left-[11px] top-0 bottom-0 w-px bg-border" />
-
-            <div className="flex flex-col gap-3">
-              {group.entries.map((entry) => {
-                const memberInitials = (entry.member.alias ?? entry.member.displayName).split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-                const photo = entry.medication.photoUrl ? `${API_BASE}${entry.medication.photoUrl}` : null
-                const memberName = entry.member.alias ?? entry.member.displayName
-
-                return (
-                  <div key={entry.id} className="relative">
-                    {/* Node */}
-                    <div className="absolute -left-8 top-3.5 size-[22px] rounded-full bg-background border-2 border-border flex items-center justify-center z-10">
-                      <PillIcon className="size-3 text-muted-foreground" />
-                    </div>
-
-                    {/* Card */}
-                    <div className="group flex items-start gap-3 rounded-xl border bg-card px-3 py-3 hover:bg-muted/20 transition-colors">
-                      {photo ? (
-                        <img src={photo} alt={entry.medication.name} className="size-10 rounded-lg object-cover border shrink-0" />
-                      ) : (
-                        <div className="size-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                          <PillIcon className="size-5 text-muted-foreground/40" />
-                        </div>
-                      )}
-
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold">{entry.medication.name}</p>
-                        <p className="text-xs text-muted-foreground">{entry.amount}</p>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1.5">
-                          <div className="flex items-center gap-1">
-                            <Avatar className="size-4 shrink-0">
-                              {entry.member.avatarUrl && <AvatarImage src={entry.member.avatarUrl} alt={memberName} />}
-                              <AvatarFallback className="text-[8px] font-semibold" style={{ backgroundColor: `${entry.member.accentColor}22`, color: entry.member.accentColor }}>
-                                {memberInitials}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span className="text-xs text-muted-foreground">{memberName}</span>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <ClockIcon className="size-3 text-muted-foreground/60" />
-                            <span className="text-xs text-muted-foreground">{formatGivenAt(entry.givenAt)}</span>
-                          </div>
-                          {entry.loggedBy.displayName !== memberName && (
-                            <span className="text-xs text-muted-foreground/60">by {entry.loggedBy.displayName}</span>
-                          )}
-                        </div>
-                        {entry.notes && <p className="text-xs text-muted-foreground italic mt-1">{entry.notes}</p>}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onDeleteLog(entry.id)}
-                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100 shrink-0 p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive transition-all"
-                        title="Delete log entry"
-                      >
-                        <Trash2Icon className="size-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+    <div className="flex flex-col gap-4">
+      {/* Member picker */}
+      {members.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedMemberId(null)}
+            className={cn(
+              'flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+              selectedMemberId === null
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'bg-background text-muted-foreground hover:bg-muted',
+            )}
+          >
+            <UsersIcon className="size-3.5" />
+            All
+          </button>
+          {members.map((m) => {
+            const initials = (m.alias ?? m.displayName).split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+            const selected = selectedMemberId === m.id
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setSelectedMemberId(m.id)}
+                className={cn(
+                  'flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  selected
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'bg-background text-muted-foreground hover:bg-muted',
+                )}
+              >
+                <Avatar className="size-4 shrink-0">
+                  {m.avatarUrl && <AvatarImage src={m.avatarUrl} alt={m.alias ?? m.displayName} />}
+                  <AvatarFallback className="text-[8px] font-semibold" style={{ backgroundColor: `${m.accentColor}22`, color: m.accentColor }}>
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                {m.alias ?? m.displayName}
+              </button>
+            )
+          })}
         </div>
-      ))}
-
-      <div ref={loaderRef} className="h-1 mt-6" />
-      {visibleCount >= allEntries.length && allEntries.length > PAGE_SIZE && (
-        <p className="text-center text-xs text-muted-foreground py-4">All {allEntries.length} entries shown</p>
       )}
+
+      {/* Timeline */}
+      {fetching && allEntries.length === 0 ? (
+        <div className="flex flex-col gap-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="relative pl-8">
+              <div className="absolute left-[11px] top-0 bottom-0 w-px bg-border" />
+              <Skeleton className="h-[68px] w-full rounded-xl" />
+            </div>
+          ))}
+        </div>
+      ) : allEntries.length === 0 ? (
+        <Empty className="py-16">
+          <ActivityIcon className="size-10 text-muted-foreground/30" />
+          <EmptyDescription>No activity recorded yet.</EmptyDescription>
+        </Empty>
+      ) : (
+        <div>
+          {groups.map((group, gi) => (
+            <div key={group.label}>
+              <div className={cn('flex items-center gap-3 mb-4', gi > 0 && 'mt-8')}>
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">{group.label}</span>
+                <div className="flex-1 h-px bg-border" />
+              </div>
+
+              <div className="relative pl-8">
+                <div className="absolute left-[11px] top-0 bottom-0 w-px bg-border" />
+                <div className="flex flex-col gap-3">
+                  {group.entries.map((entry) => {
+                    const Icon = entryIcon(entry)
+                    const iconColor = entryNodeColor(entry)
+                    const memberInitials = (entry.memberName ?? '?').split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+                    const d = parseISO(entry.timestamp)
+                    const timeStr = isToday(d) ? `Today ${format(d, 'h:mm a')}` : format(d, 'h:mm a')
+
+                    return (
+                      <div key={entry.id} className="relative">
+                        <div className="absolute -left-8 top-3.5 size-[22px] rounded-full bg-background border-2 border-border flex items-center justify-center z-10">
+                          <Icon className={cn('size-3', iconColor)} />
+                        </div>
+
+                        <div className="group flex items-start gap-3 rounded-xl border bg-card px-3 py-3 hover:bg-muted/20 transition-colors">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-baseline gap-2">
+                              <p className="text-sm font-semibold">{entryTitle(entry)}</p>
+                              {entrySubtitle(entry) && <span className="text-xs text-muted-foreground">{entrySubtitle(entry)}</span>}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
+                              {entry.memberName && (
+                                <div className="flex items-center gap-1">
+                                  <Avatar className="size-4 shrink-0">
+                                    {entry.memberAvatarUrl && <AvatarImage src={entry.memberAvatarUrl} alt={entry.memberName} />}
+                                    <AvatarFallback className="text-[8px] font-semibold" style={{ backgroundColor: `${entry.memberAccentColor ?? '#888'}22`, color: entry.memberAccentColor ?? '#888' }}>
+                                      {memberInitials}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  <span className="text-xs text-muted-foreground">{entry.memberName}</span>
+                                </div>
+                              )}
+                              <div className="flex items-center gap-1">
+                                <ClockIcon className="size-3 text-muted-foreground/60" />
+                                <span className="text-xs text-muted-foreground">{timeStr}</span>
+                              </div>
+                              {entry.loggedBy && entry.loggedBy !== entry.memberName && (
+                                <span className="text-xs text-muted-foreground/60">by {entry.loggedBy}</span>
+                              )}
+                            </div>
+                            {entry.notes && <p className="text-xs text-muted-foreground italic mt-1">{entry.notes}</p>}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(entry)}
+                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 shrink-0 p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive transition-all"
+                            title="Delete entry"
+                          >
+                            <Trash2Icon className="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          ))}
+
+          <div ref={loaderRef} className="h-1 mt-6" />
+          {!hasMore && allEntries.length >= PAGE_SIZE && (
+            <p className="text-center text-xs text-muted-foreground py-4">All {allEntries.length} entries shown</p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Intake chart ─────────────────────────────────────────────────────────────
+
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+function mlLabel(ml: number): string {
+  if (ml === 0) return ''
+  if (ml >= 1000) return `${(ml / 1000).toFixed(1).replace(/\.0$/, '')}L`
+  return `${Math.round(ml)}ml`
+}
+
+function IntakeChart({ waterLogs, coffeeLogs }: {
+  waterLogs: GqlIntakeLog[]; coffeeLogs: GqlIntakeLog[]
+}) {
+  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => {
+    const d = new Date()
+    d.setDate(d.getDate() - (6 - i))
+    return d.toISOString().slice(0, 10)
+  }), [])
+
+  const today = days[days.length - 1]!
+
+  const waterByDay = useMemo(() => {
+    const m: Record<string, number> = {}
+    for (const l of waterLogs) {
+      const day = l.loggedAt.slice(0, 10)
+      if (days.includes(day)) m[day] = (m[day] ?? 0) + l.amountMl
+    }
+    return m
+  }, [waterLogs, days])
+
+  const coffeeByDay = useMemo(() => {
+    const m: Record<string, number> = {}
+    for (const l of coffeeLogs) {
+      const day = l.loggedAt.slice(0, 10)
+      if (days.includes(day)) m[day] = (m[day] ?? 0) + l.amountMl
+    }
+    return m
+  }, [coffeeLogs, days])
+
+  const maxVal = Math.max(
+    1000, // minimum scale: 1L so empty chart still looks proportional
+    ...days.map((d) => (waterByDay[d] ?? 0) + (coffeeByDay[d] ?? 0)),
+  )
+
+  // SVG layout
+  const W = 460, H = 200, PL = 46, PR = 12, PT = 28, PB = 32
+  const cW = W - PL - PR
+  const cH = H - PT - PB
+  const slotW = cW / 7
+  const barW = Math.max(20, Math.floor(slotW * 0.62))
+  const BAR_RADIUS = 5
+
+  function yOf(ml: number) { return PT + cH * (1 - ml / maxVal) }
+  const bottom = PT + cH
+
+  // Nice round Y ticks
+  const tickStep = maxVal > 3000 ? 1000 : maxVal > 1500 ? 500 : 250
+  const ticks = Array.from({ length: Math.floor(maxVal / tickStep) + 1 }, (_, i) => i * tickStep)
+
+  return (
+    <div className="rounded-xl border bg-card p-4 flex flex-col gap-3">
+      {/* Header row */}
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-semibold">Intake — last 7 days</p>
+        <div className="flex items-center gap-3">
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="inline-block size-2.5 rounded-sm bg-blue-500 dark:bg-blue-400 opacity-90" />
+            Water
+          </span>
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="inline-block size-2.5 rounded-sm bg-amber-500 dark:bg-amber-400 opacity-90" />
+            Coffee
+          </span>
+        </div>
+      </div>
+
+      {/* Chart */}
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full overflow-visible" style={{ height: H }}>
+        <defs>
+          {/* Water gradient */}
+          <linearGradient id="waterGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgb(59,130,246)" stopOpacity="1" />
+            <stop offset="100%" stopColor="rgb(96,165,250)" stopOpacity="0.85" />
+          </linearGradient>
+          {/* Coffee gradient */}
+          <linearGradient id="coffeeGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgb(245,158,11)" stopOpacity="1" />
+            <stop offset="100%" stopColor="rgb(251,191,36)" stopOpacity="0.85" />
+          </linearGradient>
+        </defs>
+
+        {/* Horizontal gridlines */}
+        {ticks.map((val) => {
+          const y = yOf(val)
+          return (
+            <g key={val}>
+              <line x1={PL} x2={W - PR} y1={y} y2={y}
+                stroke="currentColor" strokeOpacity={val === 0 ? 0.15 : 0.07} strokeWidth={1}
+              />
+              <text x={PL - 6} y={y + 4} textAnchor="end" fontSize={10} fill="currentColor" fillOpacity={0.4}>
+                {mlLabel(val) || '0'}
+              </text>
+            </g>
+          )
+        })}
+
+        {/* Bars */}
+        {days.map((day, i) => {
+          const w = waterByDay[day] ?? 0
+          const c = coffeeByDay[day] ?? 0
+          const total = w + c
+          const isT = day === today
+          const cx = PL + i * slotW + slotW / 2
+          const x = cx - barW / 2
+          const isEmpty = total === 0
+
+          const wH = (w / maxVal) * cH
+          const cH2 = (c / maxVal) * cH
+          const totalH = wH + cH2
+
+          const label = isT ? 'Today' : DAY_LABELS[new Date(day + 'T12:00:00').getDay()]!
+          const alpha = isT ? 1 : isEmpty ? 0.2 : 0.72
+
+          // SVG path helpers — produce bars with selectively rounded corners
+          // topRounded: rounded top corners, square bottom
+          function topRounded(bx: number, by: number, bw: number, bh: number, r: number) {
+            const ar = Math.min(r, bh / 2, bw / 2)
+            return `M${bx+ar},${by} L${bx+bw-ar},${by} Q${bx+bw},${by} ${bx+bw},${by+ar} L${bx+bw},${by+bh} L${bx},${by+bh} L${bx},${by+ar} Q${bx},${by} ${bx+ar},${by}Z`
+          }
+          // fullRounded: all corners rounded
+          function fullRounded(bx: number, by: number, bw: number, bh: number, r: number) {
+            const ar = Math.min(r, bh / 2, bw / 2)
+            return `M${bx+ar},${by} L${bx+bw-ar},${by} Q${bx+bw},${by} ${bx+bw},${by+ar} L${bx+bw},${by+bh-ar} Q${bx+bw},${by+bh} ${bx+bw-ar},${by+bh} L${bx+ar},${by+bh} Q${bx},${by+bh} ${bx},${by+bh-ar} L${bx},${by+ar} Q${bx},${by} ${bx+ar},${by}Z`
+          }
+
+          const TOP_Y = bottom - totalH
+          const MID_Y = bottom - wH  // water/coffee boundary
+
+          return (
+            <g key={day}>
+              {/* Column highlight for today */}
+              {isT && (
+                <rect x={cx - slotW/2 + 3} y={PT - 10} width={slotW - 6} height={cH + 10}
+                  rx={8} fill="currentColor" fillOpacity={0.04} />
+              )}
+
+              {/* Empty-day tick */}
+              {isEmpty && (
+                <rect x={x} y={bottom - 3} width={barW} height={3} rx={1.5}
+                  fill="currentColor" fillOpacity={0.1} />
+              )}
+
+              {/* Water segment */}
+              {wH > 0 && (
+                <path
+                  d={cH2 > 0
+                    // has coffee on top → water has flat top, rounded bottom
+                    ? `M${x},${MID_Y} L${x+barW},${MID_Y} L${x+barW},${bottom-BAR_RADIUS} Q${x+barW},${bottom} ${x+barW-BAR_RADIUS},${bottom} L${x+BAR_RADIUS},${bottom} Q${x},${bottom} ${x},${bottom-BAR_RADIUS}Z`
+                    // water only → fully rounded
+                    : fullRounded(x, TOP_Y, barW, wH, BAR_RADIUS)
+                  }
+                  fill="url(#waterGrad)"
+                  fillOpacity={alpha}
+                />
+              )}
+
+              {/* Coffee segment (always on top, rounded top) */}
+              {cH2 > 0 && (
+                <path
+                  d={wH > 0
+                    // has water below → coffee has rounded top, flat bottom
+                    ? topRounded(x, TOP_Y, barW, cH2, BAR_RADIUS)
+                    // coffee only → fully rounded
+                    : fullRounded(x, TOP_Y, barW, cH2, BAR_RADIUS)
+                  }
+                  fill="url(#coffeeGrad)"
+                  fillOpacity={alpha}
+                />
+              )}
+
+              {/* Total label above bar */}
+              {total > 0 && totalH > 12 && (
+                <text x={cx} y={TOP_Y - 5} textAnchor="middle"
+                  fontSize={9} fontWeight="600" fill="currentColor" fillOpacity={isT ? 0.75 : 0.45}>
+                  {mlLabel(total)}
+                </text>
+              )}
+
+              {/* Day label */}
+              <text x={cx} y={H - 8} textAnchor="middle"
+                fontSize={10} fill="currentColor"
+                fillOpacity={isT ? 1 : 0.45}
+                fontWeight={isT ? '700' : '400'}>
+                {label}
+              </text>
+
+              {/* Today dot under label */}
+              {isT && <circle cx={cx} cy={H - 21} r={2} fill="currentColor" fillOpacity={0.35} />}
+            </g>
+          )
+        })}
+      </svg>
+
+      {/* Weekly totals row */}
+      <div className="flex items-center gap-4 border-t pt-3">
+        <div className="flex-1">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Week total</p>
+          <p className="text-sm font-bold text-blue-500 dark:text-blue-400 mt-0.5">
+            {mlLabel(Object.values(waterByDay).reduce((s, v) => s + v, 0)) || '—'}
+            <span className="font-normal text-muted-foreground text-xs ml-1">water</span>
+          </p>
+        </div>
+        <div className="flex-1">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">&nbsp;</p>
+          <p className="text-sm font-bold text-amber-500 dark:text-amber-400 mt-0.5">
+            {mlLabel(Object.values(coffeeByDay).reduce((s, v) => s + v, 0)) || '—'}
+            <span className="font-normal text-muted-foreground text-xs ml-1">coffee</span>
+          </p>
+        </div>
+        <div className="flex-1 text-right">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Today</p>
+          <p className="text-sm font-bold mt-0.5">
+            {mlLabel((waterByDay[today] ?? 0) + (coffeeByDay[today] ?? 0)) || '—'}
+          </p>
+        </div>
+      </div>
     </div>
   )
 }
@@ -1026,12 +1357,13 @@ function LogIntakeDialog({ type, familyId, members, onClose, onLogged }: {
   type: 'WATER' | 'COFFEE'; familyId: string; members: FamilyMember[]
   onClose: () => void; onLogged: () => void
 }) {
+  const tz = useTimezone()
   const presets = type === 'WATER' ? WATER_PRESETS : COFFEE_PRESETS
   const [amountMl, setAmountMl] = useState<number>(presets[1]!.ml)
   const [customMl, setCustomMl] = useState('')
   const [useCustom, setUseCustom] = useState(false)
   const [memberId, setMemberId] = useState('')
-  const [loggedAt, setLoggedAt] = useState(nowIso())
+  const [loggedAt, setLoggedAt] = useState(() => nowIsoInTz(tz))
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [, logIntake] = useMutation(LOG_INTAKE_MUTATION)
@@ -1147,7 +1479,7 @@ function LogIntakeDialog({ type, familyId, members, onClose, onLogged }: {
               <div className="flex flex-col gap-3">
                 <Field>
                   <FieldLabel>Date & time</FieldLabel>
-                  <Input type="datetime-local" value={loggedAt} onChange={(e) => setLoggedAt(e.target.value)} />
+                  <DateTimePicker value={loggedAt} onChange={setLoggedAt} />
                 </Field>
                 <Field>
                   <FieldLabel>Notes</FieldLabel>
@@ -1179,6 +1511,18 @@ function IntakeSection({ familyId, members }: { familyId: string; members: Famil
   const [{ data: coffeeData, fetching: coffeeFetching }, refetchCoffee] = useQuery({
     query: FAMILY_INTAKE_LOGS_QUERY,
     variables: { familyId, type: 'COFFEE', date: today },
+    pause: !familyId,
+  })
+
+  // 7-day history for the chart (no date filter, most recent 200)
+  const [{ data: waterHistory }] = useQuery({
+    query: FAMILY_INTAKE_LOGS_QUERY,
+    variables: { familyId, type: 'WATER', limit: 200 },
+    pause: !familyId,
+  })
+  const [{ data: coffeeHistory }] = useQuery({
+    query: FAMILY_INTAKE_LOGS_QUERY,
+    variables: { familyId, type: 'COFFEE', limit: 200 },
     pause: !familyId,
   })
 
@@ -1215,6 +1559,12 @@ function IntakeSection({ familyId, members }: { familyId: string; members: Famil
           onLogged={() => { doRefetch(); setLogType(null) }}
         />
       )}
+
+      {/* Weekly chart */}
+      <IntakeChart
+        waterLogs={waterHistory?.familyIntakeLogs ?? []}
+        coffeeLogs={coffeeHistory?.familyIntakeLogs ?? []}
+      />
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 gap-3">
@@ -1306,7 +1656,11 @@ export function HealthPage() {
 
   const [addMedOpen, setAddMedOpen] = useState(false)
   const [recordDoseOpen, setRecordDoseOpen] = useState(false)
-  const doRefetch = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch])
+  const [timelineRefetchToken, setTimelineRefetchToken] = useState(0)
+  const doRefetch = useCallback(() => {
+    refetch({ requestPolicy: 'network-only' })
+    setTimelineRefetchToken((t) => t + 1)
+  }, [refetch])
 
   const medications: GqlMedication[] = data?.familyMedications ?? []
 
@@ -1317,20 +1671,11 @@ export function HealthPage() {
     }))
   , [familyData])
 
-  const [, deleteLog] = useMutation(DELETE_MEDICATION_LOG_MUTATION)
-
   const totalDue = useMemo(() => {
     let count = 0
     for (const med of medications) for (const asgn of med.assignments) if (asgn.active && isDueToday(asgn)) count++
     return count
   }, [medications])
-
-  async function handleDeleteLog(id: string) {
-    if (!confirm('Delete this log entry?')) return
-    const res = await deleteLog({ id })
-    if (res.error) toastManager.add({ title: 'Failed to delete' })
-    else doRefetch()
-  }
 
   if (!familyId) return null
 
@@ -1375,18 +1720,7 @@ export function HealthPage() {
               {totalDue} scheduled dose{totalDue !== 1 ? 's' : ''} due today
             </div>
           )}
-          {fetching && !data ? (
-            <div className="flex flex-col gap-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="relative pl-8">
-                  <div className="absolute left-[11px] top-0 bottom-0 w-px bg-border" />
-                  <Skeleton className="h-[72px] w-full rounded-xl" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <MedicationTimeline medications={medications} members={members} onDeleteLog={handleDeleteLog} />
-          )}
+          <UnifiedTimeline familyId={familyId} members={members} refetchToken={timelineRefetchToken} />
         </TabsContent>
 
         {/* Medications library */}

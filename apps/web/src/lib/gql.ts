@@ -1554,3 +1554,109 @@ export const DELETE_FILE_LINK_MUTATION = `
     deleteFileLink(id: $id)
   }
 `
+
+// ─── Email Ingest ─────────────────────────────────────────────────────────────
+
+export const IMAP_CONFIG_QUERY = `
+  query ImapConfig {
+    imapConfig {
+      host port user passwordSet mailbox pollIntervalMinutes enabled targetCalendarId
+    }
+    allCalendars {
+      id name color
+      family { id name }
+    }
+  }
+`
+
+export const UPDATE_IMAP_CONFIG_MUTATION = `
+  mutation UpdateImapConfig($input: ImapConfigInput!) {
+    updateImapConfig(input: $input) {
+      host port user passwordSet mailbox pollIntervalMinutes enabled targetCalendarId
+    }
+  }
+`
+
+export const TEST_IMAP_CONNECTION_MUTATION = `
+  mutation TestImapConnection {
+    testImapConnection
+  }
+`
+
+export const TRIGGER_EMAIL_POLL_MUTATION = `
+  mutation TriggerEmailPoll {
+    triggerEmailPoll
+  }
+`
+
+export const EMAIL_INGEST_LOG_QUERY = `
+  query EmailIngestLog($limit: Int) {
+    emailIngestLog(limit: $limit) {
+      id messageUid mailbox subject fromAddress processedAt result detail
+    }
+  }
+`
+
+export interface GqlImapConfig {
+  host: string | null
+  port: number
+  user: string | null
+  passwordSet: boolean
+  mailbox: string
+  pollIntervalMinutes: number
+  enabled: boolean
+  targetCalendarId: string | null
+}
+
+export interface GqlEmailIngestEntry {
+  id: string
+  messageUid: string
+  mailbox: string
+  subject: string | null
+  fromAddress: string | null
+  processedAt: string
+  result: string
+  detail: string | null
+}
+
+export interface GqlCalendarForPicker {
+  id: string
+  name: string
+  color: string
+  family: { id: string; name: string }
+}
+
+// ─── Health unified timeline ───────────────────────────────────────────────────
+
+export const FAMILY_HEALTH_TIMELINE_QUERY = `
+  query FamilyHealthTimeline($familyId: ID!, $memberId: ID, $limit: Int, $offset: Int) {
+    familyHealthTimeline(familyId: $familyId, memberId: $memberId, limit: $limit, offset: $offset) {
+      id type timestamp
+      memberId memberName memberAvatarUrl memberAccentColor
+      medicationName medicationId dosageAmount
+      metricType metricValue metricUnit
+      intakeType intakeAmountMl
+      notes loggedBy
+    }
+  }
+`
+
+export interface GqlHealthTimelineEntry {
+  id: string
+  type: string
+  timestamp: string
+  memberId: string | null
+  memberName: string | null
+  memberAvatarUrl: string | null
+  memberAccentColor: string | null
+  medicationName: string | null
+  medicationId: string | null
+  dosageAmount: string | null
+  metricType: string | null
+  metricValue: number | null
+  metricUnit: string | null
+  intakeType: string | null
+  intakeAmountMl: number | null
+  notes: string | null
+  loggedBy: string | null
+}

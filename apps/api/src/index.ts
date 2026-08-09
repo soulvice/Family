@@ -13,6 +13,7 @@ import { registerLogRoutes } from './logs.js'
 import { db } from '@family/db'
 import type { DbFile } from '@family/db'
 import { reconfigureS3, deleteObject } from './s3/index.js'
+import { startEmailPoller } from './email/imap.js'
 import { serverLogFile } from './logger.js'
 
 // Apply any S3 config overrides stored in the DB (set via admin settings UI).
@@ -155,20 +156,46 @@ try {
   app.log.info(`CalDAV:   http://localhost:${PORT}/dav/caldav`)
   app.log.info(`CardDAV:  http://localhost:${PORT}/dav/carddav`)
   app.log.info(`WebDAV:   http://localhost:${PORT}/dav/webdav`)
+  startEmailPoller(app.log as Parameters<typeof startEmailPoller>[0])
 } catch (err) {
   app.log.error(err)
   process.exit(1)
 }
 
+// Size-based retention: small files kept ~1 year, large files (~512 MiB) kept ~30 days.
+// retention = min_age + (min_age - max_age) * ((size / max_size) - 1)^3
+const RETENTION_MIN_DAYS = 30
+const RETENTION_MAX_DAYS = 365
+const RETENTION_MAX_BYTES = 512 * 1024 * 1024
+
+function fileRetentionDays(sizeBytes: number): number {
+  const ratio = sizeBytes / RETENTION_MAX_BYTES - 1
+  const raw = RETENTION_MIN_DAYS + (RETENTION_MIN_DAYS - RETENTION_MAX_DAYS) * Math.pow(ratio, 3)
+  return Math.round(Math.max(RETENTION_MIN_DAYS, Math.min(RETENTION_MAX_DAYS, raw)))
+}
+
 // File expiry and trash cleanup — runs every hour
 setInterval(async () => {
   try {
-    // 1. Move expired active files to trash
+    // 1. Move explicitly-expired files to trash
     db.prepare(
       "UPDATE files SET deleted_at = datetime('now') WHERE expires_at < datetime('now') AND deleted_at IS NULL",
     ).run()
 
-    // 2. Permanently delete files that have been in trash for >10 days
+    // 2. Auto-expire files with no explicit expiry using the size-retention formula
+    const noExpiry = db.prepare(
+      "SELECT id, size, created_at FROM files WHERE expires_at IS NULL AND deleted_at IS NULL",
+    ).all() as Array<{ id: string; size: number; created_at: string }>
+
+    const now = Date.now()
+    for (const f of noExpiry) {
+      const retMs = fileRetentionDays(f.size) * 86_400_000
+      if (new Date(f.created_at).getTime() + retMs < now) {
+        db.prepare("UPDATE files SET deleted_at = datetime('now') WHERE id = ?").run(f.id)
+      }
+    }
+
+    // 3. Permanently delete files that have been in trash for >10 days
     const stale = db.prepare(
       "SELECT * FROM files WHERE deleted_at < datetime('now', '-10 days')",
     ).all() as unknown as DbFile[]

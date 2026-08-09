@@ -289,7 +289,13 @@ type Query {
   immichPeople: [ImmichPerson!]!
   memberPhotos(memberId: ID!): [ImmichAsset!]!
 
+  # Email Ingest
+  imapConfig: ImapConfig!
+  emailIngestLog(limit: Int): [EmailIngestEntry!]!
+  allCalendars: [Calendar!]!
+
   # Health
+  familyHealthTimeline(familyId: ID!, memberId: ID, limit: Int, offset: Int): [HealthTimelineEntry!]!
   familyMedications(familyId: ID!): [Medication!]!
   memberHealthMetrics(memberId: ID!, familyId: ID!, type: HealthMetricType, limit: Int): [HealthMetric!]!
   familyIntakeLogs(familyId: ID!, type: IntakeType!, date: String, limit: Int): [IntakeLog!]!
@@ -305,6 +311,41 @@ type ImmichConfig {
 input ImmichConfigInput {
   url: String
   apiKey: String
+}
+
+# ─── Email Ingest ─────────────────────────────────────────────────────────────
+
+type ImapConfig {
+  host: String
+  port: Int!
+  user: String
+  passwordSet: Boolean!
+  mailbox: String!
+  pollIntervalMinutes: Int!
+  enabled: Boolean!
+  targetCalendarId: String
+}
+
+input ImapConfigInput {
+  host: String
+  port: Int
+  user: String
+  password: String
+  mailbox: String
+  pollIntervalMinutes: Int
+  enabled: Boolean
+  targetCalendarId: String
+}
+
+type EmailIngestEntry {
+  id: ID!
+  messageUid: String!
+  mailbox: String!
+  subject: String
+  fromAddress: String
+  processedAt: String!
+  result: String!
+  detail: String
 }
 
 type ImmichPerson {
@@ -436,6 +477,26 @@ type MedicationPhotoUploadRequest {
   uploadUrl: String!
 }
 
+type HealthTimelineEntry {
+  id: ID!
+  type: String!
+  timestamp: String!
+  memberId: String
+  memberName: String
+  memberAvatarUrl: String
+  memberAccentColor: String
+  medicationName: String
+  medicationId: String
+  dosageAmount: String
+  metricType: String
+  metricValue: Float
+  metricUnit: String
+  intakeType: String
+  intakeAmountMl: Float
+  notes: String
+  loggedBy: String
+}
+
 # ─── Mutations ────────────────────────────────────────────────────────────────
 
 type Mutation {
@@ -548,6 +609,11 @@ type Mutation {
   updateS3Config(input: S3ConfigInput!): S3Config!
   testS3Connection: String
   updateImmichConfig(input: ImmichConfigInput!): ImmichConfig!
+
+  # Email Ingest
+  updateImapConfig(input: ImapConfigInput!): ImapConfig!
+  testImapConnection: String
+  triggerEmailPoll: Int!
   linkMemberToImmich(memberId: ID!, immichPersonId: String): FamilyMember!
 
   # Avatar

@@ -10,6 +10,7 @@ import { settingsResolvers } from './settings.js'
 import { immichResolvers } from './immich.js'
 import { healthResolvers } from './health.js'
 import { subscriptionResolvers } from './subscription.js'
+import { emailResolvers } from './email.js'
 
 const DateTimeScalar = new GraphQLScalarType({
   name: 'DateTime',
@@ -44,5 +45,6 @@ export const resolvers = {
     immichResolvers,
     healthResolvers,
     subscriptionResolvers,
+    emailResolvers,
   ),
 }

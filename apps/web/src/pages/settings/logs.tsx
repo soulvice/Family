@@ -10,7 +10,7 @@ type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 type Source = 'server' | 'client'
 
 interface LogLine {
-  level?: LogLevel
+  level?: LogLevel | number
   msg?: string
   message?: string
   time?: number | string
@@ -24,6 +24,20 @@ interface LogLine {
 }
 
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 }
+
+function resolveLevel(raw: unknown): LogLevel | undefined {
+  if (typeof raw === 'string') {
+    if (raw === 'debug' || raw === 'info' || raw === 'warn' || raw === 'error') return raw
+    return undefined
+  }
+  if (typeof raw === 'number') {
+    if (raw <= 20) return 'debug'
+    if (raw <= 30) return 'info'
+    if (raw <= 40) return 'warn'
+    return 'error'
+  }
+  return undefined
+}
 
 function levelColor(level: LogLevel | undefined): string {
   switch (level) {
@@ -66,7 +80,7 @@ function lineExtra(line: LogLine): string | null {
 function LogRow({ line }: { line: LogLine }) {
   const [expanded, setExpanded] = useState(false)
   const extra = lineExtra(line)
-  const level = line.level as LogLevel | undefined
+  const level = resolveLevel(line.level)
 
   return (
     <div
@@ -141,7 +155,7 @@ export function LogsSettingsPage() {
   }, [autoRefresh, load])
 
   const filtered = lines.filter((l) => {
-    const lvl = (l.level as LogLevel) ?? 'debug'
+    const lvl = resolveLevel(l.level) ?? 'debug'
     return LEVEL_ORDER[lvl] >= LEVEL_ORDER[minLevel]
   })
 
@@ -224,7 +238,7 @@ export function LogsSettingsPage() {
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
         <span>{filtered.length} / {lines.length} entries</span>
         {(['error', 'warn', 'info'] as LogLevel[]).map((lvl) => {
-          const count = lines.filter((l) => l.level === lvl).length
+          const count = lines.filter((l) => resolveLevel(l.level) === lvl).length
           if (!count) return null
           return <Badge key={lvl} variant="secondary" className={cn('text-[10px] py-0', levelColor(lvl))}>{count} {lvl}</Badge>
         })}

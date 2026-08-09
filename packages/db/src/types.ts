@@ -217,6 +217,17 @@ export interface DbFileLink {
   expires_at: string | null
 }
 
+export interface DbEmailIngestLog {
+  id: string
+  message_uid: string
+  mailbox: string
+  subject: string | null
+  from_address: string | null
+  processed_at: string
+  result: string
+  detail: string | null
+}
+
 export interface DbHealthMetric {
   id: string
   member_id: string

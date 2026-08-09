@@ -297,6 +297,7 @@ function MemberAuthForm({
                 <OTPFieldInput
                   key={key}
                   aria-label={`Digit ${index + 1} of ${PIN_LENGTH}`}
+                  autoFocus={index === 0}
                 />
               ))}
             </OTPField>

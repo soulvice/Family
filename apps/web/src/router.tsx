@@ -56,6 +56,7 @@ import { CalendarsSettingsPage } from '@/pages/settings/calendars'
 import { S3SettingsPage } from '@/pages/settings/s3'
 import { ImmichSettingsPage } from '@/pages/settings/immich'
 import { LogsSettingsPage } from '@/pages/settings/logs'
+import { EmailSettingsPage } from '@/pages/settings/email'
 import { PhotosPage } from '@/pages/photos'
 import { MemberProfilePage } from '@/pages/member-profile'
 import { HealthPage } from '@/pages/health'
@@ -193,6 +194,7 @@ export const router = createBrowserRouter([
               { path: 'calendars', element: <CalendarsSettingsPage /> },
               { path: 'storage', element: <S3SettingsPage /> },
               { path: 'immich', element: <ImmichSettingsPage /> },
+              { path: 'email', element: <EmailSettingsPage /> },
               { path: 'logs', element: <LogsSettingsPage /> },
             ],
           },
