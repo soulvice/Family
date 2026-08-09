@@ -93,12 +93,15 @@ export const emailResolvers = {
 
     triggerEmailPoll: async (_: unknown, __: unknown, ctx: Context) => {
       requireOwner(ctx)
-      // Use a no-op logger stub since we don't have access to app.log here
       const log = {
         info: (msg: unknown) => console.info('[email-ingest]', msg),
         error: (obj: unknown, msg?: string) => console.error('[email-ingest]', msg ?? '', obj),
       } as Parameters<typeof runEmailPoll>[0]
-      return runEmailPoll(log)
+      try {
+        return await runEmailPoll(log)
+      } catch (err) {
+        throw new GraphQLError(err instanceof Error ? err.message : String(err))
+      }
     },
   },
 }

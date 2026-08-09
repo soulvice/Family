@@ -255,8 +255,12 @@ export async function runEmailPoll(log: Log): Promise<number> {
       lock.release()
     }
   } catch (err) {
-    log.error({ err }, '[email-ingest] Poll failed')
-    throw err
+    // Produce a human-readable message before re-throwing so callers get context
+    const friendly = (err as Record<string, unknown>)?.mailboxMissing === true
+      ? `Mailbox "${config.mailbox}" does not exist on the server — update your IMAP settings`
+      : err instanceof Error ? err.message : String(err)
+    log.error({ err, mailbox: config.mailbox }, `[email-ingest] Poll failed: ${friendly}`)
+    throw new Error(friendly)
   } finally {
     try { await client.logout() } catch { /* best effort */ }
   }
