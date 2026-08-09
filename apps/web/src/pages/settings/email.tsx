@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQuery, useMutation } from 'urql'
+import { useTimezone } from '@/contexts/timezone-context'
+import { formatInTz } from '@/lib/tz'
 import { MailIcon, CheckCircle2Icon, AlertCircleIcon, RefreshCwIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from '@/components/ui/card'
@@ -273,6 +275,7 @@ const RESULT_LABELS: Record<string, string> = {
 }
 
 function ActivityLog() {
+  const tz = useTimezone()
   const [{ data, fetching }, refetch] = useQuery({ query: EMAIL_INGEST_LOG_QUERY, variables: { limit: 30 } })
   const [, triggerPoll] = useMutation(TRIGGER_EMAIL_POLL_MUTATION)
   const [polling, setPolling] = useState(false)
@@ -326,7 +329,7 @@ function ActivityLog() {
                   {RESULT_LABELS[entry.result] ?? entry.result}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {new Date(entry.processedAt).toLocaleString()}
+                  {formatInTz(entry.processedAt.replace(' ', 'T') + 'Z', 'MMM d, HH:mm', tz)}
                 </span>
               </div>
             </div>

@@ -225,7 +225,14 @@ export async function runEmailPoll(log: Log): Promise<number> {
                 const created: string[] = []
                 const skipped: string[] = []
                 for (const icsText of icsTexts) {
-                  for (const event of parseIcs(icsText)) {
+                  const events = parseIcs(icsText)
+                  log.info({
+                    icsLen: icsText.length,
+                    hasVevent: icsText.includes('BEGIN:VEVENT'),
+                    eventCount: events.length,
+                    preview: icsText.slice(0, 300),
+                  }, '[email-ingest] ICS parse result')
+                  for (const event of events) {
                     const exists = db.prepare('SELECT id FROM calendar_events WHERE ical_uid = ?').get(event.uid)
                     if (exists) { skipped.push(event.summary); continue }
                     db.prepare(
@@ -239,7 +246,7 @@ export async function runEmailPoll(log: Log): Promise<number> {
                     created.push(event.summary)
                   }
                 }
-                result = 'calendar_event'
+                result = created.length > 0 || skipped.length > 0 ? 'calendar_event' : 'ics_parse_empty'
                 detail = JSON.stringify({ created, skipped })
               }
             }
