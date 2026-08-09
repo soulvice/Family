@@ -190,14 +190,32 @@ export async function runEmailPoll(log: Log): Promise<number> {
           let result = 'ignored'
           let detail: string | null = null
 
-          const icsAttachments = (email.attachments ?? []).filter(
-            (a) => a.mimeType?.startsWith('text/calendar') || a.filename?.toLowerCase().endsWith('.ics'),
-          )
+          // Collect ICS content from all possible locations.
+          // Clients differ: some send it as an attachment (various MIME types),
+          // others embed it inline as a body part or in the plain-text body.
+          const ICS_MIME = ['text/calendar', 'application/ics', 'application/x-vcalendar', 'text/x-vcalendar']
+          const icsTexts: string[] = []
 
-          if (icsAttachments.length > 0) {
+          for (const a of email.attachments ?? []) {
+            const mt = a.mimeType?.toLowerCase() ?? ''
+            if (ICS_MIME.some((t) => mt.startsWith(t)) || a.filename?.toLowerCase().endsWith('.ics')) {
+              icsTexts.push(Buffer.from(a.content as Uint8Array).toString('utf-8'))
+            }
+          }
+          // Fallback: ICS embedded directly in the plain-text body
+          if (icsTexts.length === 0 && email.text?.includes('BEGIN:VCALENDAR')) {
+            icsTexts.push(email.text)
+          }
+
+          if (icsTexts.length === 0) {
+            const mimeTypes = (email.attachments ?? []).map((a) => a.mimeType ?? 'unknown').join(', ')
+            detail = mimeTypes ? `No ICS found. Attachment MIME types: ${mimeTypes}` : 'No attachments'
+          }
+
+          if (icsTexts.length > 0) {
             if (!config.targetCalendarId) {
               result = 'no_calendar'
-              detail = 'ICS attachment found but no target calendar configured'
+              detail = 'ICS found but no target calendar configured'
             } else {
               const calExists = db.prepare('SELECT id FROM calendars WHERE id = ?').get(config.targetCalendarId)
               if (!calExists) {
@@ -206,8 +224,7 @@ export async function runEmailPoll(log: Log): Promise<number> {
               } else {
                 const created: string[] = []
                 const skipped: string[] = []
-                for (const attachment of icsAttachments) {
-                  const icsText = Buffer.from(attachment.content as Uint8Array).toString('utf-8')
+                for (const icsText of icsTexts) {
                   for (const event of parseIcs(icsText)) {
                     const exists = db.prepare('SELECT id FROM calendar_events WHERE ical_uid = ?').get(event.uid)
                     if (exists) { skipped.push(event.summary); continue }
