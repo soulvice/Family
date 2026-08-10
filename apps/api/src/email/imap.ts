@@ -176,20 +176,46 @@ export async function runEmailPoll(log: Log): Promise<number> {
 
   let processed = 0
 
+  // Prevent unhandled 'error' events from crashing the process
+  client.on('error', (err: unknown) => {
+    log.error({ err }, '[email-ingest] IMAP connection error')
+  })
+
   try {
     await client.connect()
     const lock = await client.getMailboxLock(config.mailbox)
+    // Phase 1: download sources + mark seen while the connection is fresh.
+    // Processing (parse, DB writes) happens after the lock is released so a
+    // slow parse can't cause the IMAP socket to time out mid-flag-update.
+    const fetched: Array<{ uid: number; source: Buffer }> = []
     try {
       const rawUids = await client.search({ seen: false }, { uid: true })
       const uids = Array.isArray(rawUids) ? rawUids : []
-      if (uids.length === 0) return 0
+      if (uids.length > 0) {
+        const uidRange = uids.slice(0, 50).join(',')
+        for await (const msg of client.fetch(uidRange, { source: true, uid: true }, { uid: true })) {
+          if (msg.uid != null && msg.source) {
+            fetched.push({ uid: msg.uid, source: msg.source as Buffer })
+          }
+        }
+        if (fetched.length > 0) {
+          await client.messageFlagsAdd(
+            fetched.map((m) => m.uid).join(','),
+            ['\\Seen'],
+            { uid: true },
+          )
+        }
+      }
+    } finally {
+      lock.release()
+    }
 
-      // Cap at 50 per cycle to avoid long-running polls
-      const uidRange = uids.slice(0, 50).join(',')
+    if (fetched.length === 0) return 0
 
-      for await (const msg of client.fetch(uidRange, { source: true, uid: true }, { uid: true })) {
-        try {
-          const email = await new PostalMime().parse(msg.source as Buffer)
+    // Phase 2: parse and persist — IMAP connection no longer needed
+    for (const { uid, source } of fetched) {
+      try {
+          const email = await new PostalMime().parse(source)
           const fromAddress = email.from?.address ?? null
           const subject = email.subject ?? null
 
@@ -232,25 +258,6 @@ export async function runEmailPoll(log: Log): Promise<number> {
                 const skipped: string[] = []
                 for (const icsText of icsTexts) {
                   const events = parseIcs(icsText)
-                  const unfolded = icsText.replace(/\r\n[ \t]/g, '').replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '')
-                  const rawBlocks = unfolded.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) ?? []
-                  const blockDiag = rawBlocks.map((b) => {
-                    const getF = (k: string) => b.match(new RegExp(`^${k}(?:;[^:]*)?:(.*)$`, 'm'))?.[1]?.trim() ?? null
-                    // Find the full DTSTART line (before value extraction) to see TZID etc.
-                    const dtstartLine = b.match(/^DTSTART[^\r\n]*/m)?.[0] ?? null
-                    return {
-                      uid: getF('UID'),
-                      summary: getF('SUMMARY'),
-                      dtstart_line: dtstartLine,
-                      dtstart_val: getF('DTSTART'),
-                    }
-                  })
-                  log.info({
-                    icsLen: icsText.length,
-                    blockCount: rawBlocks.length,
-                    blocks: blockDiag,
-                    eventCount: events.length,
-                  }, '[email-ingest] ICS parse result')
                   for (const event of events) {
                     const exists = db.prepare('SELECT id FROM calendar_events WHERE ical_uid = ?').get(event.uid)
                     if (exists) { skipped.push(event.summary); continue }
@@ -274,11 +281,8 @@ export async function runEmailPoll(log: Log): Promise<number> {
           db.prepare(
             `INSERT INTO email_ingest_log (id, message_uid, mailbox, subject, from_address, result, detail)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          ).run(randomUUID(), String(msg.uid), config.mailbox, subject, fromAddress, result, detail)
+          ).run(randomUUID(), String(uid), config.mailbox, subject, fromAddress, result, detail)
 
-          if (msg.uid != null) {
-            await client.messageFlagsAdd(String(msg.uid), ['\\Seen'], { uid: true })
-          }
           processed++
         } catch (err) {
           log.error({ err }, '[email-ingest] Failed to process message')
@@ -287,15 +291,12 @@ export async function runEmailPoll(log: Log): Promise<number> {
               `INSERT INTO email_ingest_log (id, message_uid, mailbox, subject, from_address, result, detail)
                VALUES (?, ?, ?, ?, ?, ?, ?)`,
             ).run(
-              randomUUID(), String(msg.uid ?? '?'), config.mailbox,
+              randomUUID(), String(uid), config.mailbox,
               null, null, 'error',
               err instanceof Error ? err.message : String(err),
             )
           } catch { /* best effort */ }
         }
-      }
-    } finally {
-      lock.release()
     }
   } catch (err) {
     // Produce a human-readable message before re-throwing so callers get context
