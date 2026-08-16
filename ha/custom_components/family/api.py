@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import aiohttp
 
@@ -28,7 +28,13 @@ query {
 """
 
 _FAMILY_DATA = """
-query FamilyData($familyId: ID!, $from: DateTime!, $to: DateTime!) {
+query FamilyData(
+  $familyId: ID!
+  $from: DateTime!
+  $to: DateTime!
+  $todayStart: DateTime!
+  $todayEnd: DateTime!
+) {
   family(id: $familyId) {
     id
     name
@@ -39,7 +45,7 @@ query FamilyData($familyId: ID!, $from: DateTime!, $to: DateTime!) {
         id
         role
         alias
-        user { id displayName accentColor }
+        user { id displayName accentColor birthday }
       }
     }
     chores {
@@ -78,6 +84,57 @@ query FamilyData($familyId: ID!, $from: DateTime!, $to: DateTime!) {
     done
     doneAt
     owner { id displayName }
+  }
+  familyHealthTimeline(familyId: $familyId, limit: 200) {
+    id
+    type
+    timestamp
+    memberId
+    memberName
+    metricType
+    metricValue
+    metricUnit
+  }
+  familyMedications(familyId: $familyId) {
+    id
+    name
+    description
+    assignments {
+      id
+      member { id displayName }
+      dosageAmount
+      scheduleType
+      scheduleTimes
+      scheduleDays
+      active
+      logs(limit: 1) {
+        givenAt
+        amount
+        loggedBy { displayName }
+      }
+    }
+  }
+  waterToday: familyIntakeLogs(
+    familyId: $familyId
+    type: WATER
+    dateStart: $todayStart
+    dateEnd: $todayEnd
+  ) {
+    id
+    amountMl
+    loggedAt
+    member { id }
+  }
+  coffeeToday: familyIntakeLogs(
+    familyId: $familyId
+    type: COFFEE
+    dateStart: $todayStart
+    dateEnd: $todayEnd
+  ) {
+    id
+    amountMl
+    loggedAt
+    member { id }
   }
 }
 """
@@ -172,12 +229,17 @@ class FamilyApiClient:
     async def fetch_data(
         self, family_id: str, from_dt: datetime, to_dt: datetime
     ) -> dict:
+        now = datetime.now(timezone.utc)
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_end = today_start + timedelta(days=1)
         return await self._gql(
             _FAMILY_DATA,
             {
                 "familyId": family_id,
                 "from": from_dt.isoformat(),
                 "to": to_dt.isoformat(),
+                "todayStart": today_start.isoformat(),
+                "todayEnd": today_end.isoformat(),
             },
         )
 
