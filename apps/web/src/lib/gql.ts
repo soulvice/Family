@@ -1383,8 +1383,8 @@ export const DELETE_AD_HOC_DOSE_MUTATION = `
 `
 
 export const FAMILY_INTAKE_LOGS_QUERY = `
-  query FamilyIntakeLogs($familyId: ID!, $type: IntakeType!, $date: String, $limit: Int) {
-    familyIntakeLogs(familyId: $familyId, type: $type, date: $date, limit: $limit) {
+  query FamilyIntakeLogs($familyId: ID!, $type: IntakeType!, $date: String, $dateStart: DateTime, $dateEnd: DateTime, $limit: Int) {
+    familyIntakeLogs(familyId: $familyId, type: $type, date: $date, dateStart: $dateStart, dateEnd: $dateEnd, limit: $limit) {
       id familyId type amountMl loggedAt member { id displayName } loggedBy { id displayName } notes createdAt
     }
   }
@@ -1660,3 +1660,91 @@ export interface GqlHealthTimelineEntry {
   notes: string | null
   loggedBy: string | null
 }
+
+// ─── Notes ────────────────────────────────────────────────────────────────────
+
+export type NoteType = 'NOTE' | 'LIST'
+export type NoteVisibility = 'PRIVATE' | 'PARENTS' | 'MEMBER' | 'CHILDREN' | 'FAMILY'
+
+export interface GqlNoteItem {
+  id: string
+  noteId: string
+  content: string
+  checked: boolean
+  checkedBy: { id: string; displayName: string; avatarUrl: string | null; accentColor: string } | null
+  checkedAt: string | null
+  position: number
+  createdAt: string
+}
+
+export interface GqlNote {
+  id: string
+  familyId: string
+  createdBy: { id: string; displayName: string; avatarUrl: string | null; accentColor: string }
+  title: string | null
+  content: string | null
+  type: NoteType
+  visibility: NoteVisibility
+  targetUser: { id: string; displayName: string; avatarUrl: string | null; accentColor: string } | null
+  color: string | null
+  pinned: boolean
+  items: GqlNoteItem[]
+  createdAt: string
+  updatedAt: string
+}
+
+const NOTE_FIELDS = `
+  id familyId
+  createdBy { id displayName avatarUrl accentColor }
+  title content type visibility
+  targetUser { id displayName avatarUrl accentColor }
+  color pinned
+  items { id noteId content checked checkedBy { id displayName avatarUrl accentColor } checkedAt position createdAt }
+  createdAt updatedAt
+`
+
+export const NOTES_QUERY = `
+  query Notes($familyId: ID!) {
+    notes(familyId: $familyId) { ${NOTE_FIELDS} }
+  }
+`
+
+export const CREATE_NOTE_MUTATION = `
+  mutation CreateNote($input: CreateNoteInput!) {
+    createNote(input: $input) { ${NOTE_FIELDS} }
+  }
+`
+
+export const UPDATE_NOTE_MUTATION = `
+  mutation UpdateNote($id: ID!, $input: UpdateNoteInput!) {
+    updateNote(id: $id, input: $input) { ${NOTE_FIELDS} }
+  }
+`
+
+export const DELETE_NOTE_MUTATION = `
+  mutation DeleteNote($id: ID!) {
+    deleteNote(id: $id)
+  }
+`
+
+export const ADD_NOTE_ITEM_MUTATION = `
+  mutation AddNoteItem($noteId: ID!, $content: String!, $position: Int) {
+    addNoteItem(noteId: $noteId, content: $content, position: $position) {
+      id noteId content checked checkedBy { id displayName avatarUrl accentColor } checkedAt position createdAt
+    }
+  }
+`
+
+export const UPDATE_NOTE_ITEM_MUTATION = `
+  mutation UpdateNoteItem($id: ID!, $content: String, $checked: Boolean, $position: Int) {
+    updateNoteItem(id: $id, content: $content, checked: $checked, position: $position) {
+      id noteId content checked checkedBy { id displayName avatarUrl accentColor } checkedAt position createdAt
+    }
+  }
+`
+
+export const DELETE_NOTE_ITEM_MUTATION = `
+  mutation DeleteNoteItem($id: ID!) {
+    deleteNoteItem(id: $id)
+  }
+`

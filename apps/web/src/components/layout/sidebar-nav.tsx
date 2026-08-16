@@ -10,6 +10,7 @@ import {
   UsersIcon,
   FileIcon,
   ActivityIcon,
+  NotebookPenIcon,
 } from 'lucide-react'
 import {
   Sidebar,
@@ -31,6 +32,7 @@ const navItems = [
   { label: 'Dashboard', href: '/', icon: HomeIcon },
   { label: 'Calendar', href: '/calendar', icon: CalendarDaysIcon },
   { label: 'Chores', href: '/chores', icon: CheckSquareIcon },
+  { label: 'Notes', href: '/notes', icon: NotebookPenIcon },
   { label: 'Reminders', href: '/reminders', icon: ListTodoIcon },
   { label: 'Photos', href: '/photos', icon: ImagesIcon },
   { label: 'Health', href: '/health', icon: ActivityIcon },

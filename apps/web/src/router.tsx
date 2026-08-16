@@ -62,6 +62,7 @@ import { MemberProfilePage } from '@/pages/member-profile'
 import { HealthPage } from '@/pages/health'
 import { FilesPage } from '@/pages/files'
 import { SharePage } from '@/pages/share'
+import { NotesPage } from '@/pages/notes'
 
 function AuthGate() {
   const { user, loading } = useAuth()
@@ -182,6 +183,7 @@ export const router = createBrowserRouter([
           { path: '/photos', element: <PhotosPage /> },
           { path: '/health', element: <HealthPage /> },
           { path: '/files', element: <FilesPage /> },
+          { path: '/notes', element: <NotesPage /> },
           { path: '/members/:memberId', element: <MemberProfilePage /> },
           {
             path: '/settings',

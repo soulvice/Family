@@ -221,10 +221,20 @@ export const healthResolvers = {
 
     familyIntakeLogs: (
       _: unknown,
-      { familyId, type, date, limit }: { familyId: string; type: string; date?: string; limit?: number },
+      { familyId, type, date, dateStart, dateEnd, limit }: {
+        familyId: string; type: string; date?: string; dateStart?: string; dateEnd?: string; limit?: number
+      },
       ctx: Context,
     ) => {
       requireFamilyRole(ctx, familyId, PRIVILEGED)
+      if (dateStart && dateEnd) {
+        const q = limit
+          ? "SELECT * FROM intake_logs WHERE family_id = ? AND type = ? AND logged_at >= ? AND logged_at < ? ORDER BY logged_at DESC LIMIT ?"
+          : "SELECT * FROM intake_logs WHERE family_id = ? AND type = ? AND logged_at >= ? AND logged_at < ? ORDER BY logged_at DESC"
+        return limit
+          ? ctx.db.prepare(q).all(familyId, type, dateStart, dateEnd, limit)
+          : ctx.db.prepare(q).all(familyId, type, dateStart, dateEnd)
+      }
       if (date) {
         const q = limit
           ? "SELECT * FROM intake_logs WHERE family_id = ? AND type = ? AND date(logged_at) = ? ORDER BY logged_at DESC LIMIT ?"

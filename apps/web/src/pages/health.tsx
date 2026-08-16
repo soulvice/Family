@@ -54,13 +54,14 @@ function nowIsoInTz(tz: string): string {
 }
 
 // datetime-local inputs give "YYYY-MM-DDTHH:mm" with no timezone suffix.
-// Parsing that string with new Date() is browser-inconsistent (UTC vs local).
-// Using positional constructor args always means local time.
-function localInputToUtcIso(localStr: string): string {
+// Interpret the string as wall-clock time in the given IANA timezone and
+// return a UTC ISO string. TZDate.toISOString() returns a ±HH:MM local
+// representation, so we force UTC by going through Date.getTime().
+function tzInputToUtcIso(localStr: string, tz: string): string {
   const [datePart, timePart] = localStr.split('T')
   const [y, m, d] = datePart!.split('-').map(Number)
   const [h, min] = timePart!.split(':').map(Number)
-  return new Date(y!, m! - 1, d!, h!, min!).toISOString()
+  return new Date(new TZDate(y!, m! - 1, d!, h!, min!, tz).getTime()).toISOString()
 }
 
 function formatGivenAt(iso: string) {
@@ -412,7 +413,7 @@ function LogMetricDialog({ open, onClose, memberId, familyId, metricType, onLogg
     if (isNaN(num)) return
     setBusy(true)
     try {
-      const res = await logMetric({ memberId, familyId, type: metricType, value: num, unit, measuredAt: localInputToUtcIso(measuredAt), notes: notes || null })
+      const res = await logMetric({ memberId, familyId, type: metricType, value: num, unit, measuredAt: tzInputToUtcIso(measuredAt, tz), notes: notes || null })
       if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
       toastManager.add({ title: `${metricLabel(metricType)} logged.` }); onLogged(); onClose()
     } finally { setBusy(false) }
@@ -505,12 +506,12 @@ function RecordDoseDialog({ open, onClose, familyId, members, medications, onLog
           medicationId: adHocMedId,
           memberId: memberId || null,
           amount: amount.trim(),
-          givenAt: localInputToUtcIso(givenAt),
+          givenAt: tzInputToUtcIso(givenAt, tz),
           notes: notes || null,
         })
         if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
       } else {
-        const res = await logDose({ assignmentId, amount: amount.trim(), givenAt: localInputToUtcIso(givenAt), notes: notes || null })
+        const res = await logDose({ assignmentId, amount: amount.trim(), givenAt: tzInputToUtcIso(givenAt, tz), notes: notes || null })
         if (res.error) { toastManager.add({ title: res.error.graphQLErrors[0]?.message ?? 'Log failed' }); return }
       }
       toastManager.add({ title: 'Dose recorded!' }); onLogged(); handleClose()
@@ -1116,34 +1117,37 @@ function mlLabel(ml: number): string {
   return `${Math.round(ml)}ml`
 }
 
-function IntakeChart({ waterLogs, coffeeLogs }: {
-  waterLogs: GqlIntakeLog[]; coffeeLogs: GqlIntakeLog[]
+function IntakeChart({ waterLogs, coffeeLogs, tz }: {
+  waterLogs: GqlIntakeLog[]; coffeeLogs: GqlIntakeLog[]; tz: string
 }) {
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => {
-    const d = new Date()
-    d.setDate(d.getDate() - (6 - i))
-    return d.toISOString().slice(0, 10)
-  }), [])
+  // Generate the last 7 calendar days in the family's timezone
+  const days = useMemo(() => {
+    const now = new Date()
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(now.getTime() - (6 - i) * 86400_000)
+      return format(new TZDate(d, tz), 'yyyy-MM-dd')
+    })
+  }, [tz])
 
-  const today = days[days.length - 1]!
+  const today = format(new TZDate(new Date(), tz), 'yyyy-MM-dd')
 
   const waterByDay = useMemo(() => {
     const m: Record<string, number> = {}
     for (const l of waterLogs) {
-      const day = l.loggedAt.slice(0, 10)
+      const day = format(new TZDate(parseISO(l.loggedAt), tz), 'yyyy-MM-dd')
       if (days.includes(day)) m[day] = (m[day] ?? 0) + l.amountMl
     }
     return m
-  }, [waterLogs, days])
+  }, [waterLogs, days, tz])
 
   const coffeeByDay = useMemo(() => {
     const m: Record<string, number> = {}
     for (const l of coffeeLogs) {
-      const day = l.loggedAt.slice(0, 10)
+      const day = format(new TZDate(parseISO(l.loggedAt), tz), 'yyyy-MM-dd')
       if (days.includes(day)) m[day] = (m[day] ?? 0) + l.amountMl
     }
     return m
-  }, [coffeeLogs, days])
+  }, [coffeeLogs, days, tz])
 
   const maxVal = Math.max(
     1000, // minimum scale: 1L so empty chart still looks proportional
@@ -1226,7 +1230,8 @@ function IntakeChart({ waterLogs, coffeeLogs }: {
           const cH2 = (c / maxVal) * cH
           const totalH = wH + cH2
 
-          const label = isT ? 'Today' : DAY_LABELS[new Date(day + 'T12:00:00').getDay()]!
+          const [dY, dM, dD] = day.split('-').map(Number)
+          const label = isT ? 'Today' : DAY_LABELS[new Date(dY!, dM! - 1, dD!, 12).getDay()]!
           const alpha = isT ? 1 : isEmpty ? 0.2 : 0.72
 
           // SVG path helpers — produce bars with selectively rounded corners
@@ -1379,7 +1384,7 @@ function LogIntakeDialog({ type, familyId, members, onClose, onLogged }: {
         familyId,
         type,
         amountMl: finalMl,
-        loggedAt: localInputToUtcIso(loggedAt),
+        loggedAt: tzInputToUtcIso(loggedAt, tz),
         memberId: memberId || null,
         notes: notes || null,
       })
@@ -1499,18 +1504,32 @@ function LogIntakeDialog({ type, familyId, members, onClose, onLogged }: {
 }
 
 function IntakeSection({ familyId, members }: { familyId: string; members: FamilyMember[] }) {
-  const today = new Date().toISOString().slice(0, 10)
+  const tz = useTimezone()
+  // Compute UTC bounds for "today" in the family's timezone so the query
+  // returns the correct logs regardless of the server's UTC-based date().
+  const [todayStartUtc, tomorrowStartUtc] = useMemo(() => {
+    const now = new Date()
+    const todayStr = format(new TZDate(now, tz), 'yyyy-MM-dd')
+    const [ty, tm, td] = todayStr.split('-').map(Number)
+    const nextDay = new Date(now.getTime() + 86400_000)
+    const tomorrowStr = format(new TZDate(nextDay, tz), 'yyyy-MM-dd')
+    const [ny, nm, nd] = tomorrowStr.split('-').map(Number)
+    return [
+      new Date(new TZDate(ty!, tm! - 1, td!, 0, 0, 0, 0, tz).getTime()).toISOString(),
+      new Date(new TZDate(ny!, nm! - 1, nd!, 0, 0, 0, 0, tz).getTime()).toISOString(),
+    ]
+  }, [tz])
   const [logType, setLogType] = useState<'WATER' | 'COFFEE' | null>(null)
   const [, deleteIntakeLog] = useMutation(DELETE_INTAKE_LOG_MUTATION)
 
   const [{ data: waterData, fetching: waterFetching }, refetchWater] = useQuery({
     query: FAMILY_INTAKE_LOGS_QUERY,
-    variables: { familyId, type: 'WATER', date: today },
+    variables: { familyId, type: 'WATER', dateStart: todayStartUtc, dateEnd: tomorrowStartUtc },
     pause: !familyId,
   })
   const [{ data: coffeeData, fetching: coffeeFetching }, refetchCoffee] = useQuery({
     query: FAMILY_INTAKE_LOGS_QUERY,
-    variables: { familyId, type: 'COFFEE', date: today },
+    variables: { familyId, type: 'COFFEE', dateStart: todayStartUtc, dateEnd: tomorrowStartUtc },
     pause: !familyId,
   })
 
@@ -1564,6 +1583,7 @@ function IntakeSection({ familyId, members }: { familyId: string; members: Famil
       <IntakeChart
         waterLogs={waterHistory?.familyIntakeLogs ?? []}
         coffeeLogs={coffeeHistory?.familyIntakeLogs ?? []}
+        tz={tz}
       />
 
       {/* Summary cards */}

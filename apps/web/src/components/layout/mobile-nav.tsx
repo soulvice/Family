@@ -13,6 +13,7 @@ import {
   SettingsIcon,
   Grid2x2Icon,
   LogOutIcon,
+  NotebookPenIcon,
 } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Drawer, DrawerPopup } from '@/components/ui/drawer'
@@ -27,6 +28,7 @@ const PRIMARY = [
 ]
 
 const MORE = [
+  { label: 'Notes',       href: '/notes',        icon: NotebookPenIcon },
   { label: 'Reminders',   href: '/reminders',   icon: ListTodoIcon },
   { label: 'Health',      href: '/health',       icon: ActivityIcon },
   { label: 'Leaderboard', href: '/leaderboard',  icon: TrophyIcon },

@@ -263,3 +263,29 @@ export interface DbIntakeLog {
   notes: string | null
   created_at: string
 }
+
+export interface DbNote {
+  id: string
+  family_id: string
+  created_by: string
+  title: string | null
+  content: string | null
+  type: 'NOTE' | 'LIST'
+  visibility: 'PRIVATE' | 'PARENTS' | 'MEMBER' | 'CHILDREN' | 'FAMILY'
+  target_user_id: string | null
+  color: string | null
+  pinned: number // 0 | 1
+  created_at: string
+  updated_at: string
+}
+
+export interface DbNoteItem {
+  id: string
+  note_id: string
+  content: string
+  checked: number // 0 | 1
+  checked_by: string | null
+  checked_at: string | null
+  position: number
+  created_at: string
+}

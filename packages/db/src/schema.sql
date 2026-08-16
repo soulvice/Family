@@ -329,3 +329,35 @@ CREATE TABLE IF NOT EXISTS email_ingest_log (
   detail       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_email_ingest_log_processed ON email_ingest_log(processed_at);
+
+-- ─── Notes & Lists ────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS notes (
+  id             TEXT PRIMARY KEY,
+  family_id      TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  created_by     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title          TEXT,
+  content        TEXT,
+  type           TEXT NOT NULL DEFAULT 'NOTE' CHECK (type IN ('NOTE','LIST')),
+  visibility     TEXT NOT NULL DEFAULT 'PRIVATE' CHECK (visibility IN ('PRIVATE','PARENTS','MEMBER','CHILDREN','FAMILY')),
+  target_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  color          TEXT,
+  pinned         INTEGER NOT NULL DEFAULT 0,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS note_items (
+  id          TEXT PRIMARY KEY,
+  note_id     TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  content     TEXT NOT NULL,
+  checked     INTEGER NOT NULL DEFAULT 0,
+  checked_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  checked_at  TEXT,
+  position    INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_notes_family     ON notes(family_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_notes_created_by ON notes(created_by);
+CREATE INDEX IF NOT EXISTS idx_note_items_note  ON note_items(note_id, position);

@@ -298,7 +298,10 @@ type Query {
   familyHealthTimeline(familyId: ID!, memberId: ID, limit: Int, offset: Int): [HealthTimelineEntry!]!
   familyMedications(familyId: ID!): [Medication!]!
   memberHealthMetrics(memberId: ID!, familyId: ID!, type: HealthMetricType, limit: Int): [HealthMetric!]!
-  familyIntakeLogs(familyId: ID!, type: IntakeType!, date: String, limit: Int): [IntakeLog!]!
+  familyIntakeLogs(familyId: ID!, type: IntakeType!, date: String, dateStart: DateTime, dateEnd: DateTime, limit: Int): [IntakeLog!]!
+
+  # Notes
+  notes(familyId: ID!): [Note!]!
 }
 
 # ─── Immich ───────────────────────────────────────────────────────────────────
@@ -497,6 +500,58 @@ type HealthTimelineEntry {
   loggedBy: String
 }
 
+# ─── Notes & Lists ────────────────────────────────────────────────────────────
+
+enum NoteType { NOTE LIST }
+
+enum NoteVisibility { PRIVATE PARENTS MEMBER CHILDREN FAMILY }
+
+type NoteItem {
+  id: ID!
+  noteId: ID!
+  content: String!
+  checked: Boolean!
+  checkedBy: User
+  checkedAt: DateTime
+  position: Int!
+  createdAt: DateTime!
+}
+
+type Note {
+  id: ID!
+  familyId: ID!
+  createdBy: User!
+  title: String
+  content: String
+  type: NoteType!
+  visibility: NoteVisibility!
+  targetUser: User
+  color: String
+  pinned: Boolean!
+  items: [NoteItem!]!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+input CreateNoteInput {
+  familyId: ID!
+  title: String
+  content: String
+  type: NoteType!
+  visibility: NoteVisibility!
+  targetUserId: ID
+  color: String
+}
+
+input UpdateNoteInput {
+  title: String
+  content: String
+  visibility: NoteVisibility
+  targetUserId: ID
+  color: String
+  pinned: Boolean
+}
+
 # ─── Mutations ────────────────────────────────────────────────────────────────
 
 type Mutation {
@@ -619,6 +674,14 @@ type Mutation {
   # Avatar
   requestAvatarUpload(mimeType: String): UploadRequest!
   adminRequestAvatarUpload(userId: ID!, mimeType: String): UploadRequest!
+
+  # Notes
+  createNote(input: CreateNoteInput!): Note!
+  updateNote(id: ID!, input: UpdateNoteInput!): Note!
+  deleteNote(id: ID!): Boolean!
+  addNoteItem(noteId: ID!, content: String!, position: Int): NoteItem!
+  updateNoteItem(id: ID!, content: String, checked: Boolean, position: Int): NoteItem!
+  deleteNoteItem(id: ID!): Boolean!
 }
 
 # ─── Subscriptions ────────────────────────────────────────────────────────────

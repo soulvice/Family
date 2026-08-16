@@ -70,6 +70,32 @@ const DATE_ZONE_H = 28  // height of date-number row in month cells (px)
 
 type ViewMode = 'month' | 'week' | 'day'
 
+// ─── Event date helpers ───────────────────────────────────────────────────────
+
+// Returns { startDate, endDate } as "yyyy-MM-dd" strings in the user's timezone.
+// For allDay events the dates are timezone-agnostic (UTC slice). CalDAV stores
+// DTEND as an exclusive date at T00:00:00.000Z, so we subtract 1 day to get the
+// inclusive end that matches what the UI stores at T23:59:59.999Z.
+function getEventDates(ev: ExpandedEvent, tz: string) {
+  let startDate: string, endDate: string
+  if (ev.allDay) {
+    startDate = ev.start.slice(0, 10)
+    const rawEnd = ev.end.slice(0, 10)
+    // Exclusive CalDAV DTEND is midnight UTC and strictly after start
+    if (ev.end.endsWith('T00:00:00.000Z') && rawEnd > startDate) {
+      const d = new Date(ev.end)
+      d.setUTCDate(d.getUTCDate() - 1)
+      endDate = d.toISOString().slice(0, 10)
+    } else {
+      endDate = rawEnd
+    }
+  } else {
+    startDate = formatInTz(ev.start, 'yyyy-MM-dd', tz)
+    endDate = formatInTz(ev.end, 'yyyy-MM-dd', tz)
+  }
+  return { startDate, endDate, isMultiDay: endDate > startDate }
+}
+
 // ─── Recurrence helpers ───────────────────────────────────────────────────────
 
 interface ParsedRecurrence {
@@ -920,14 +946,11 @@ function MonthGrid({
   const singleByDay = useMemo(() => {
     const m = new Map<string, ExpandedEvent[]>()
     for (const ev of expanded) {
-      const startDate = formatInTz(ev.start, 'yyyy-MM-dd', tz)
-      const endDate = formatInTz(ev.end, 'yyyy-MM-dd', tz)
-      const isMultiDay = ev.allDay && endDate > startDate
+      const { startDate, isMultiDay } = getEventDates(ev, tz)
       if (isMultiDay) continue
-      const key = startDate
-      const arr = m.get(key) ?? []
+      const arr = m.get(startDate) ?? []
       arr.push(ev)
-      m.set(key, arr)
+      m.set(startDate, arr)
     }
     return m
   }, [expanded, tz])
@@ -946,27 +969,28 @@ function MonthGrid({
       {/* Week rows */}
       <div className="flex flex-col flex-1 min-h-0">
         {weeks.map((week, wi) => {
-          const wkDates = week.map((d) => format(d, 'yyyy-MM-dd'))
+          const wkDates = week.map((d) => formatInTz(d, 'yyyy-MM-dd', tz))
           const wkFirst = wkDates[0]!
           const wkLast = wkDates[6]!
 
-          // Multi-day bars for this week
+          // Multi-day bars for this week (allDay and timed events that span dates)
           const mdEvs = expanded.filter((ev) => {
-            if (!ev.allDay) return false
-            const s = ev.start.slice(0, 10)
-            const e = ev.end.slice(0, 10)
+            const { startDate: s, endDate: e } = getEventDates(ev, tz)
             return e > s && s <= wkLast && e >= wkFirst
           }).sort((a, b) => {
-            const as = a.start.slice(0, 10) < wkFirst ? wkFirst : a.start.slice(0, 10)
-            const bs = b.start.slice(0, 10) < wkFirst ? wkFirst : b.start.slice(0, 10)
-            return as.localeCompare(bs)
+            const { startDate: as } = getEventDates(a, tz)
+            const { startDate: bs } = getEventDates(b, tz)
+            const sA = as < wkFirst ? wkFirst : as
+            const sB = bs < wkFirst ? wkFirst : bs
+            return sA.localeCompare(sB)
           })
 
           const rowsByCol = new Array(7).fill(0) as number[]
           const mBars: MBar[] = []
           for (const ev of mdEvs) {
-            const sDate = ev.start.slice(0, 10) < wkFirst ? wkFirst : ev.start.slice(0, 10)
-            const eDate = ev.end.slice(0, 10) > wkLast ? wkLast : ev.end.slice(0, 10)
+            const { startDate: evStart, endDate: evEnd } = getEventDates(ev, tz)
+            const sDate = evStart < wkFirst ? wkFirst : evStart
+            const eDate = evEnd > wkLast ? wkLast : evEnd
             const sc = wkDates.indexOf(sDate)
             const ec = wkDates.indexOf(eDate)
             if (sc === -1 || ec === -1 || sc > ec) continue
@@ -976,8 +1000,8 @@ function MonthGrid({
             mBars.push({
               startCol: sc, endCol: ec, row,
               label: ev.title, color: ev.color ?? ev.calendarColor, ev,
-              clippedLeft: ev.start.slice(0, 10) < wkFirst,
-              clippedRight: ev.end.slice(0, 10) > wkLast,
+              clippedLeft: evStart < wkFirst,
+              clippedRight: evEnd > wkLast,
             })
           }
 
@@ -1028,10 +1052,11 @@ function MonthGrid({
                 const totalDayEvs = singleByDay.get(key)?.length ?? 0
                 const allDayEvs = [...(singleByDay.get(key) ?? [])]
                 const barOffset = (rowsByCol[ci] ?? 0) * BAR_H
+                const barEventsOnDay = mBars.filter(b => b.startCol <= ci && ci <= b.endCol).map(b => b.ev)
 
-                // On mobile: collect all event colors for dots
+                // On mobile: colored dots for events — include multi-day bars
                 const dotColors = isMobile
-                  ? allDayEvs.slice(0, 3).map((ev) => ev.color ?? ev.calendarColor)
+                  ? [...barEventsOnDay, ...allDayEvs].slice(0, 3).map((ev) => ev.color ?? ev.calendarColor)
                   : []
 
                 return (
@@ -1239,17 +1264,16 @@ function TimeGrid({
   const wkLast = wkDates[numDays - 1]!
 
   const allDayMultiDay = expanded.filter((ev) => {
-    if (!ev.allDay) return false
-    const s = ev.start.slice(0, 10)
-    const e = ev.end.slice(0, 10)
+    const { startDate: s, endDate: e } = getEventDates(ev, tz)
     return e > s && s <= wkLast && e >= wkFirst
   })
 
   const wkRowsByCol = new Array(numDays).fill(0) as number[]
   const wkBars: MBar[] = []
   for (const ev of allDayMultiDay) {
-    const sDate = ev.start.slice(0, 10) < wkFirst ? wkFirst : ev.start.slice(0, 10)
-    const eDate = ev.end.slice(0, 10) > wkLast ? wkLast : ev.end.slice(0, 10)
+    const { startDate: evStart, endDate: evEnd } = getEventDates(ev, tz)
+    const sDate = evStart < wkFirst ? wkFirst : evStart
+    const eDate = evEnd > wkLast ? wkLast : evEnd
     const sc = wkDates.indexOf(sDate)
     const ec = wkDates.indexOf(eDate)
     if (sc === -1 || ec === -1 || sc > ec) continue
@@ -1259,21 +1283,23 @@ function TimeGrid({
     wkBars.push({
       startCol: sc, endCol: ec, row,
       label: ev.title, color: ev.color ?? ev.calendarColor, ev,
-      clippedLeft: ev.start.slice(0, 10) < wkFirst,
-      clippedRight: ev.end.slice(0, 10) > wkLast,
+      clippedLeft: evStart < wkFirst,
+      clippedRight: evEnd > wkLast,
     })
   }
   const allDayBandH = Math.max(32, (Math.max(0, ...wkRowsByCol) + 1) * BAR_H + 8)
 
   // Per-day timed events — key is the date in the user's timezone
+  // Multi-day timed events are excluded here; they appear as bars in the all-day band
   const timedByDay = useMemo(() => {
     const m = new Map<string, ExpandedEvent[]>()
     for (const ev of expanded) {
       if (ev.allDay) continue
-      const key = formatInTz(ev.start, 'yyyy-MM-dd', tz)
-      const arr = m.get(key) ?? []
+      const { startDate, isMultiDay } = getEventDates(ev, tz)
+      if (isMultiDay) continue
+      const arr = m.get(startDate) ?? []
       arr.push(ev)
-      m.set(key, arr)
+      m.set(startDate, arr)
     }
     return m
   }, [expanded, tz])
@@ -1327,9 +1353,11 @@ function TimeGrid({
               <div className="grid h-full" style={{ gridTemplateColumns: `repeat(${numDays}, 1fr)` }}>
                 {days.map((d, i) => {
                   const key = formatInTz(d, 'yyyy-MM-dd', tz)
-                  const singleAllDay = expanded.filter(
-                    (ev) => ev.allDay && formatInTz(ev.start, 'yyyy-MM-dd', tz) === key && formatInTz(ev.end, 'yyyy-MM-dd', tz) === key
-                  )
+                  const singleAllDay = expanded.filter((ev) => {
+                    if (!ev.allDay) return false
+                    const { startDate, isMultiDay } = getEventDates(ev, tz)
+                    return !isMultiDay && startDate === key
+                  })
                   return (
                     <div
                       key={i}
