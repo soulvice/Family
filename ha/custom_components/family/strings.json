@@ -1,0 +1,40 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Family",
+        "description": "Enter the URL and owner credentials for your Family server ({url_hint}).",
+        "data": {
+          "url": "Server URL",
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "pick_family": {
+        "title": "Choose Family",
+        "description": "Multiple families were found. Select one to connect.",
+        "data": {
+          "family_id": "Family"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the Family server. Check the URL and that the server is running.",
+      "invalid_auth": "Invalid email or password.",
+      "no_families": "No families found for this account.",
+      "unknown": "Unexpected error. Check the Home Assistant logs for details."
+    },
+    "abort": {
+      "already_configured": "This Family is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Link Members to People",
+        "description": "Optionally link each family member to a Home Assistant person entity. {hint}",
+        "data": {}
+      }
+    }
+  }
+}

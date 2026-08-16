@@ -1,0 +1,11 @@
+{
+  "domain": "family",
+  "name": "Family",
+  "version": "1.0.0",
+  "codeowners": ["@soulvice"],
+  "config_flow": true,
+  "documentation": "",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "requirements": []
+}
