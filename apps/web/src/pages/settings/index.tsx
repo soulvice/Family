@@ -8,6 +8,33 @@ import { useAuth } from '@/contexts/auth-context'
 import { useIsMobile } from '@/hooks/use-media-query'
 import { Navigate } from 'react-router'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { useEffect, useState } from 'react'
+
+function useAppVersion() {
+  const [version, setVersion] = useState<string | null>(null)
+  useEffect(() => {
+    fetch('/version')
+      .then((r) => r.json())
+      .then((d: { version: string }) => setVersion(d.version))
+      .catch(() => {})
+  }, [])
+  return version
+}
+
+function VersionBadge() {
+  const version = useAppVersion()
+  if (!version || version === 'dev') return null
+  return (
+    <a
+      href="https://github.com/soulvice/Family/releases"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+    >
+      {version}
+    </a>
+  )
+}
 
 function useSettingsNav(isOwner: boolean) {
   return [
@@ -80,6 +107,10 @@ function MobileSettingsMenu() {
           </Link>
         ))}
       </div>
+
+      <div className="flex justify-center">
+        <VersionBadge />
+      </div>
     </div>
   )
 }
@@ -148,6 +179,9 @@ export function SettingsLayout() {
               {label}
             </NavLink>
           ))}
+          <div className="mt-2 px-3">
+            <VersionBadge />
+          </div>
         </nav>
 
         <div className="min-w-0 flex-1">

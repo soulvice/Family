@@ -2,7 +2,7 @@
   "name": "family",
   "private": true,
   "scripts": {
-    "dev": "pnpm --filter @family/api dev",
+    "dev": "pnpm --filter @family/db build && pnpm --filter @family/api dev",
     "build": "pnpm -r build",
     "db:generate": "pnpm --filter @family/db generate",
     "db:migrate": "pnpm --filter @family/db migrate",

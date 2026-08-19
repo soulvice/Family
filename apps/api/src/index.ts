@@ -144,6 +144,7 @@ app.route({ url: '/graphql', method: ['POST', 'OPTIONS'], handler: yogaHandler }
 
 app.get('/', (_, reply) => reply.redirect('/graphql'))
 app.get('/health', async () => ({ ok: true }))
+app.get('/version', async () => ({ version: process.env.APP_VERSION ?? 'dev' }))
 
 await registerDavRoutes(app)
 await registerAssetRoutes(app)
